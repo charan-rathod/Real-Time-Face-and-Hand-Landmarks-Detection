@@ -24,9 +24,11 @@ class DetectorConfig:
     model_complexity: int = 1
     smooth_landmarks: bool = True
     enable_segmentation: bool = False
-    refine_face_landmarks: bool = False
+    refine_face_landmarks: bool = True
     min_detection_confidence: float = 0.5
     min_tracking_confidence: float = 0.5
+    ear_threshold: float = 0.21
+    blink_window_seconds: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,9 @@ class DrawingConfig:
     status_active_color: tuple[int, int, int] = (80, 225, 130)
     status_inactive_color: tuple[int, int, int] = (95, 105, 180)
     fps_color: tuple[int, int, int] = (80, 235, 255)
+    iris_color: tuple[int, int, int] = (0, 255, 255)
+    emotion_color: tuple[int, int, int] = (120, 230, 255)
+    warning_color: tuple[int, int, int] = (90, 165, 255)
 
 
 @dataclass(frozen=True)

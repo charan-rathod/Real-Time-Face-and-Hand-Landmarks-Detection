@@ -21,6 +21,8 @@ def test_detector_initializes_and_processes_blank_frame() -> None:
         assert result.pose_detected is False
         assert result.left_gesture == "None"
         assert result.right_gesture == "None"
+        assert result.face_analysis.detected is False
+        assert result.left_hand_analysis.hand_state == "Not detected"
 
 
 def test_detector_rejects_invalid_frames() -> None:

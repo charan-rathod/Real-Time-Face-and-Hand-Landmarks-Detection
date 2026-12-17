@@ -9,7 +9,15 @@ import cv2
 import numpy as np
 
 from config import DetectorConfig
-from utils import classify_gesture, count_fingers, extract_fingertips, extract_landmarks
+from utils import (
+    BlinkTracker,
+    FaceAnalysis,
+    HandAnalysis,
+    analyze_face,
+    analyze_hand,
+    extract_fingertips,
+    extract_landmarks,
+)
 
 try:
     import mediapipe as mp
@@ -42,6 +50,10 @@ class DetectionResult:
     left_gesture: str = "None"
     right_gesture: str = "None"
 
+    left_hand_analysis: HandAnalysis = field(default_factory=HandAnalysis)
+    right_hand_analysis: HandAnalysis = field(default_factory=HandAnalysis)
+    face_analysis: FaceAnalysis = field(default_factory=FaceAnalysis)
+
     raw_results: Any = None
 
 
@@ -63,6 +75,10 @@ class HolisticDetector:
 
         self.config = config or DetectorConfig()
         self._mp_holistic = mp.solutions.holistic
+        self._blink_tracker = BlinkTracker(
+            ear_threshold=self.config.ear_threshold,
+            window_seconds=self.config.blink_window_seconds,
+        )
         self._holistic = self._mp_holistic.Holistic(
             static_image_mode=self.config.static_image_mode,
             model_complexity=self.config.model_complexity,
@@ -101,8 +117,25 @@ class HolisticDetector:
         right_lms = extract_landmarks(raw.right_hand_landmarks, width, height)
         pose_lms = extract_landmarks(raw.pose_landmarks, width, height) if detect_pose else []
 
-        left_count, _ = count_fingers(raw.left_hand_landmarks, handedness="Left")
-        right_count, _ = count_fingers(raw.right_hand_landmarks, handedness="Right")
+        left_analysis = analyze_hand(
+            raw.left_hand_landmarks,
+            handedness="Left",
+            frame_width=width,
+            frame_height=height,
+        )
+        right_analysis = analyze_hand(
+            raw.right_hand_landmarks,
+            handedness="Right",
+            frame_width=width,
+            frame_height=height,
+        )
+        face_analysis = analyze_face(
+            raw.face_landmarks,
+            ear_threshold=self.config.ear_threshold,
+            blink_tracker=self._blink_tracker,
+            frame_width=width,
+            frame_height=height,
+        )
 
         return DetectionResult(
             face_detected=len(face_lms) > 0,
@@ -115,10 +148,13 @@ class HolisticDetector:
             pose_landmarks=pose_lms,
             left_hand_fingertips=extract_fingertips(raw.left_hand_landmarks, width, height),
             right_hand_fingertips=extract_fingertips(raw.right_hand_landmarks, width, height),
-            left_finger_count=left_count,
-            right_finger_count=right_count,
-            left_gesture=classify_gesture(raw.left_hand_landmarks, handedness="Left"),
-            right_gesture=classify_gesture(raw.right_hand_landmarks, handedness="Right"),
+            left_finger_count=left_analysis.finger_count,
+            right_finger_count=right_analysis.finger_count,
+            left_gesture=left_analysis.gesture,
+            right_gesture=right_analysis.gesture,
+            left_hand_analysis=left_analysis,
+            right_hand_analysis=right_analysis,
+            face_analysis=face_analysis,
             raw_results=raw,
         )
 

@@ -39,7 +39,11 @@ Using a single webcam feed to simultaneously track facial expressions, left and 
 
 - **Configurable Webcam Stream (`camera.py`):** Supports custom camera index, resolution (`800x600` default), mirror toggle, Windows DirectShow (`CAP_DSHOW`) initialization, and guaranteed `.release()`.
 - **Face Landmark Detection:** Detects 468 face landmarks and draws `FACEMESH_CONTOURS` with live detection status.
-- **Dual-Hand Detection & Fingertip Extraction:** Tracks left and right hands (21 landmarks each), extracts normalized `(x, y, z)` and pixel coordinates, and isolates fingertip landmarks (`4, 8, 12, 16, 20`).
+- **Dual-Hand Detection, Fingertips & Hand State:** Tracks left and right hands (21 landmarks each), extracts normalized `(x, y, z)` and pixel coordinates, isolates fingertips (`4, 8, 12, 16, 20`), lists which fingers are open, and detects thumb-index pinch/holding state.
+- **Face Structure & Proportions:** Computes face width, face height, aspect ratio, jaw-to-cheekbone ratio, eye-to-face ratio, mouth-to-face ratio, and coarse face shape (`Oval`, `Round`, `Oblong / Long`, `Square`).
+- **Eye Detection, Blinking & Blink Rate:** Computes 6-point Eye Aspect Ratio (`EAR`) for left and right eyes, tracks open/closed eye state, counts blinks, and calculates sliding-window blinks per minute (`/min`).
+- **Eye Turning / Gaze Direction:** Uses refined iris landmarks (`468`, `473` via `refine_face_landmarks=True`) to estimate gaze direction (`Center`, `Looking Left`, `Looking Right`, `Looking Up`, `Looking Down`).
+- **Facial Emotion & Serious Look Heuristics:** Uses Mouth Aspect Ratio (`MAR`), mouth corner lift, eyebrow height, and brow furrow to classify `Laughing`, `Happy / Smiling`, `Sad`, `Serious Look`, `Surprised`, and `Neutral`.
 - **Body Pose Detection:** Tracks 33 pose landmarks and renders `POSE_CONNECTIONS` (toggleable at runtime).
 - **Safe Real-Time FPS Counter:** Exponentially smoothed FPS calculation guarded against zero/negative frame deltas.
 - **Finger Counting & Gesture Recognition:** Geometric open/closed classification per finger and recognition of **Open Palm**, **Closed Fist**, **Peace Sign**, and **Thumbs Up**.
@@ -141,7 +145,7 @@ python main.py --camera 1 --width 1280 --height 720 --no-flip
 python -m pytest -v
 ```
 
-**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `14 passed in 4.80s` across `tests/test_detector.py` (5 tests) and `tests/test_utils.py` (9 tests).
+**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `19 passed` across `tests/test_detector.py` (5 tests) and `tests/test_utils.py` (14 tests).
 
 ## 10. Core Computer Vision Concepts Explained
 
