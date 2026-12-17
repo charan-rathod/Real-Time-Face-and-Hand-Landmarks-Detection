@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Real-Time Face, Hand & Pose Landmarks Detection</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131823;
+      --border: #252f42;
+      --text: #eef2f7;
+      --muted: #93a1b8;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+    }
+    .header {
+      width: 100%;
+      max-width: 1120px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .sub { color: var(--muted); font-size: 0.875rem; margin-top: 4px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    button.primary { background: #0284c7; border-color: #0ea5e9; }
+    button.active { border-color: var(--ok); color: var(--ok); }
+    .layout {
+      width: 100%;
+      max-width: 1120px;
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      gap: 16px;
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .stage {
+      position: relative;
+      background: #05070b;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      aspect-ratio: 4 / 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    video { display: none; }
+    canvas { width: 100%; height: 100%; object-fit: contain; }
+    .fps-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(11, 14, 20, 0.78);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      color: var(--accent);
+      font-size: 0.95rem;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .panel h2 { font-size: 0.95rem; margin: 0; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 8px; background: var(--warn); }
+    .dot.on { background: var(--ok); }
+    .note { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+    .error {
+      position: absolute;
+      padding: 16px 20px;
+      background: rgba(127, 29, 29, 0.9);
+      border: 1px solid #ef4444;
+      border-radius: 10px;
+      max-width: 85%;
+      text-align: center;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Real-Time Face, Hand &amp; Pose Landmarks Detection</h1>
+      <div class="sub">Browser live preview powered by MediaPipe Holistic &bull; Desktop Python + OpenCV app in repository</div>
+    </div>
+    <div class="controls">
+      <button id="startBtn" class="primary">Start Camera</button>
+      <button id="drawBtn" class="active">Landmarks (D)</button>
+      <button id="poseBtn" class="active">Pose (P)</button>
+      <button id="fpsBtn" class="active">FPS (F)</button>
+      <button id="shotBtn">Screenshot (S)</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="stage">
+      <video id="video" playsinline></video>
+      <canvas id="canvas" width="800" height="600"></canvas>
+      <div id="fpsBadge" class="fps-badge">FPS: 0.0</div>
+      <div id="errorBox" class="error"></div>
+    </div>
+
+    <aside class="panel">
+      <h2>Live Detection Status</h2>
+      <div class="stat"><span><span id="faceDot" class="dot"></span>Face</span><strong id="faceVal">Waiting</strong></div>
+      <div class="stat"><span><span id="leftDot" class="dot"></span>Left Hand</span><strong id="leftVal">None</strong></div>
+      <div class="stat"><span><span id="rightDot" class="dot"></span>Right Hand</span><strong id="rightVal">None</strong></div>
+      <div class="stat"><span><span id="poseDot" class="dot"></span>Body Pose</span><strong id="poseVal">Waiting</strong></div>
+      <p class="note">
+        <strong>Shortcuts:</strong> <code>D</code> toggle landmarks, <code>P</code> toggle pose, <code>F</code> toggle FPS, <code>S</code> download screenshot.<br /><br />
+        <strong>Gestures:</strong> Open Palm, Closed Fist, Peace Sign, and Thumbs Up are classified from 21 hand landmarks using geometric rules (not trained sign-language translation).
+      </p>
+    </aside>
+  </div>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const fpsBadge = document.getElementById('fpsBadge');
+    const errorBox = document.getElementById('errorBox');
+
+    let showLandmarks = true;
+    let showPose = true;
+    let showFps = true;
+    let lastTime = performance.now();
+    let smoothedFps = 0;
+    let camera = null;
+
+    const dist2d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    function countFingersAndGesture(lms, handedness) {
+      if (!lms || lms.length < 21) return { count: 0, gesture: 'None' };
+      const wrist = lms[0];
+      const pinkyMcp = lms[17];
+      const indexMcp = lms[5];
+      let thumbOpen = dist2d(lms[4], pinkyMcp) > dist2d(lms[3], pinkyMcp) * 1.12;
+      if (!thumbOpen) {
+        const rightSideThumb = handedness === 'Left' || indexMcp.x > pinkyMcp.x;
+        thumbOpen = rightSideThumb ? lms[4].x > lms[3].x + 0.02 : lms[4].x < lms[3].x - 0.02;
+      }
+
+      const tips = [8, 12, 16, 20];
+      const pips = [6, 10, 14, 18];
+      const openOthers = tips.map((t, i) => {
+        const p = pips[i];
+        return lms[t].y < lms[p].y - 0.015 && dist2d(lms[t], wrist) > dist2d(lms[p], wrist) * 1.02;
+      });
+
+      const count = (thumbOpen ? 1 : 0) + openOthers.filter(Boolean).length;
+      if (count === 5) return { count, gesture: 'Open Palm' };
+      if (count === 0) return { count, gesture: 'Closed Fist' };
+      if (openOthers[0] && openOthers[1] && !openOthers[2] && !openOthers[3]) return { count, gesture: 'Peace Sign' };
+      if (thumbOpen && !openOthers.some(Boolean) && lms[4].y < lms[2].y - 0.04 && lms[4].y < wrist.y - 0.04) {
+        return { count, gesture: 'Thumbs Up' };
+      }
+      return { count, gesture: `${count} Finger${count === 1 ? '' : 's'}` };
+    }
+
+    function setStat(dotId, valId, active, text) {
+      document.getElementById(dotId).classList.toggle('on', active);
+      document.getElementById(valId).textContent = text;
+    }
+
+    function onResults(results) {
+      const now = performance.now();
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+      if (dt > 0) {
+        const inst = 1 / dt;
+        smoothedFps = smoothedFps > 0 ? 0.85 * smoothedFps + 0.15 * inst : inst;
+      }
+      fpsBadge.style.display = showFps ? 'block' : 'none';
+      fpsBadge.textContent = `FPS: ${smoothedFps.toFixed(1)}`;
+
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+      if (showLandmarks) {
+        if (showPose && results.poseLandmarks) {
+          drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, { color: '#d878ff', lineWidth: 2 });
+          drawLandmarks(ctx, results.poseLandmarks, { color: '#f3c6ff', lineWidth: 1, radius: 2 });
+        }
+        if (results.faceLandmarks) {
+          drawConnectors(ctx, results.faceLandmarks, FACEMESH_TESSELATION, { color: 'rgba(80,220,120,0.28)', lineWidth: 1 });
+          drawConnectors(ctx, results.faceLandmarks, FACEMESH_CONTOURS, { color: '#50dc78', lineWidth: 1 });
+        }
+        if (results.leftHandLandmarks) {
+          drawConnectors(ctx, results.leftHandLandmarks, HAND_CONNECTIONS, { color: '#38bdf8', lineWidth: 2 });
+          drawLandmarks(ctx, results.leftHandLandmarks, { color: '#bae6fd', lineWidth: 1, radius: 3 });
+        }
+        if (results.rightHandLandmarks) {
+          drawConnectors(ctx, results.rightHandLandmarks, HAND_CONNECTIONS, { color: '#fb923c', lineWidth: 2 });
+          drawLandmarks(ctx, results.rightHandLandmarks, { color: '#fed7aa', lineWidth: 1, radius: 3 });
+        }
+      }
+      ctx.restore();
+
+      // Mirror swap: MediaPipe's anatomical left/right in unflipped input appears swapped in mirrored display
+      const leftInfo = countFingersAndGesture(results.rightHandLandmarks, 'Left');
+      const rightInfo = countFingersAndGesture(results.leftHandLandmarks, 'Right');
+
+      setStat('faceDot', 'faceVal', Boolean(results.faceLandmarks), results.faceLandmarks ? `${results.faceLandmarks.length} pts` : 'Not detected');
+      setStat('leftDot', 'leftVal', Boolean(results.rightHandLandmarks), results.rightHandLandmarks ? `${leftInfo.count} | ${leftInfo.gesture}` : 'Not detected');
+      setStat('rightDot', 'rightVal', Boolean(results.leftHandLandmarks), results.leftHandLandmarks ? `${rightInfo.count} | ${rightInfo.gesture}` : 'Not detected');
+      setStat('poseDot', 'poseVal', showPose && Boolean(results.poseLandmarks), !showPose ? 'Disabled' : (results.poseLandmarks ? `${results.poseLandmarks.length} pts` : 'Not detected'));
+    }
+
+    const holistic = new Holistic({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`,
+    });
+    holistic.setOptions({
+      modelComplexity: 1,
+      smoothLandmarks: true,
+      refineFaceLandmarks: false,
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    holistic.onResults(onResults);
+
+    async function startCamera() {
+      errorBox.style.display = 'none';
+      try {
+        camera = new Camera(video, {
+          onFrame: async () => { await holistic.send({ image: video }); },
+          width: 800,
+          height: 600,
+        });
+        await camera.start();
+        document.getElementById('startBtn').textContent = 'Camera Running';
+      } catch (err) {
+        errorBox.textContent = `Camera error: ${err.message || err}. Allow webcam permission or run main.py locally.`;
+        errorBox.style.display = 'block';
+      }
+    }
+
+    function saveScreenshot() {
+      const link = document.createElement('a');
+      link.download = `landmarks_${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    }
+
+    document.getElementById('startBtn').onclick = startCamera;
+    document.getElementById('drawBtn').onclick = (e) => { showLandmarks = !showLandmarks; e.target.classList.toggle('active', showLandmarks); };
+    document.getElementById('poseBtn').onclick = (e) => { showPose = !showPose; e.target.classList.toggle('active', showPose); };
+    document.getElementById('fpsBtn').onclick = (e) => { showFps = !showFps; e.target.classList.toggle('active', showFps); };
+    document.getElementById('shotBtn').onclick = saveScreenshot;
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'd') document.getElementById('drawBtn').click();
+      if (k === 'p') document.getElementById('poseBtn').click();
+      if (k === 'f') document.getElementById('fpsBtn').click();
+      if (k === 's') saveScreenshot();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+"""Main entry point for Real-Time Face, Hand, and Pose Landmarks Detection."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+import cv2
+
+from camera import CameraError, WebcamStream
+from config import AppConfig, CameraConfig, DEFAULT_CONFIG
+from detector import HolisticDetector
+from drawing import LandmarkDrawer
+from utils import FPSTracker, build_screenshot_path
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse optional CLI overrides for camera index, resolution, and output directory."""
+    parser = argparse.ArgumentParser(
+        description="Real-Time Face, Hand, and Pose Landmarks Detection using MediaPipe and OpenCV."
+    )
+    parser.add_argument(
+        "--camera",
+        type=int,
+        default=DEFAULT_CONFIG.camera.camera_index,
+        help=f"Webcam device index (default: {DEFAULT_CONFIG.camera.camera_index}).",
+    )
+    parser.add_argument(
+        "--width",
+        type=int,
+        default=DEFAULT_CONFIG.camera.frame_width,
+        help=f"Target capture width in pixels (default: {DEFAULT_CONFIG.camera.frame_width}).",
+    )
+    parser.add_argument(
+        "--height",
+        type=int,
+        default=DEFAULT_CONFIG.camera.frame_height,
+        help=f"Target capture height in pixels (default: {DEFAULT_CONFIG.camera.frame_height}).",
+    )
+    parser.add_argument(
+        "--no-flip",
+        action="store_true",
+        help="Disable horizontal mirroring of the webcam feed.",
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        default=DEFAULT_CONFIG.output_dir,
+        help=f"Directory where screenshots are saved (default: {DEFAULT_CONFIG.output_dir}).",
+    )
+    return parser.parse_args(argv)
+
+
+def run_app(config: AppConfig) -> int:
+    """Run the real-time detection loop and handle keyboard controls cleanly."""
+    draw_landmarks = config.draw_landmarks
+    show_fps = config.show_fps
+    detect_pose = config.detect_pose
+
+    status_message: str | None = None
+    status_expires_at = 0.0
+
+    fps_tracker = FPSTracker(smoothing=config.fps_smoothing)
+    drawer = LandmarkDrawer(config.drawing)
+
+    try:
+        cv2.namedWindow(config.window_title, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(
+            config.window_title,
+            config.camera.frame_width,
+            config.camera.frame_height,
+        )
+
+        with WebcamStream(
+            camera_index=config.camera.camera_index,
+            width=config.camera.frame_width,
+            height=config.camera.frame_height,
+            flip_horizontal=config.camera.flip_horizontal,
+        ) as stream, HolisticDetector(config.detector) as detector:
+            while True:
+                frame = stream.read()
+                result = detector.process(frame, detect_pose=detect_pose)
+                fps = fps_tracker.update()
+
+                drawer.draw_landmarks(
+                    frame,
+                    result,
+                    draw_landmarks=draw_landmarks,
+                    draw_pose=detect_pose,
+                )
+
+                now = time.perf_counter()
+                active_status = status_message if now < status_expires_at else None
+
+                drawer.draw_hud(
+                    frame,
+                    result,
+                    fps=fps,
+                    show_fps=show_fps,
+                    draw_landmarks=draw_landmarks,
+                    draw_pose=detect_pose,
+                    status_message=active_status,
+                )
+
+                cv2.imshow(config.window_title, frame)
+                key = cv2.waitKey(1) & 0xFF
+
+                if key in (ord("q"), ord("Q")):
+                    break
+                if key in (ord("d"), ord("D")):
+                    draw_landmarks = not draw_landmarks
+                    status_message = f"Landmark drawing: {'ON' if draw_landmarks else 'OFF'}"
+                    status_expires_at = time.perf_counter() + 2.0
+                elif key in (ord("f"), ord("F")):
+                    show_fps = not show_fps
+                    status_message = f"FPS overlay: {'ON' if show_fps else 'OFF'}"
+                    status_expires_at = time.perf_counter() + 2.0
+                elif key in (ord("p"), ord("P")):
+                    detect_pose = not detect_pose
+                    status_message = f"Pose detection: {'ON' if detect_pose else 'OFF'}"
+                    status_expires_at = time.perf_counter() + 2.0
+                elif key in (ord("s"), ord("S")):
+                    screenshot_path = build_screenshot_path(config.output_dir)
+                    if cv2.imwrite(str(screenshot_path), frame):
+                        status_message = f"Screenshot saved: {screenshot_path.name}"
+                    else:
+                        status_message = f"Failed to save screenshot to {screenshot_path}"
+                    status_expires_at = time.perf_counter() + 3.0
+
+                # Handle user closing the OpenCV window via the title-bar X button.
+                if cv2.getWindowProperty(config.window_title, cv2.WND_PROP_VISIBLE) < 1:
+                    break
+    except CameraError as exc:
+        print(f"[Camera Error] {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 0
+    except Exception as exc:  # pragma: no cover - runtime safety net
+        print(f"[Application Error] {exc}", file=sys.stderr)
+        return 1
+    finally:
+        cv2.destroyAllWindows()
+
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point."""
+    args = parse_args(argv)
+    config = AppConfig(
+        output_dir=args.save_dir,
+        camera=CameraConfig(
+            camera_index=args.camera,
+            frame_width=args.width,
+            frame_height=args.height,
+            flip_horizontal=not args.no_flip,
+        ),
+    )
+    return run_app(config)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
