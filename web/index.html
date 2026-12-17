@@ -833,12 +833,134 @@
 
     let recognition = null;
     let voiceActive = false;
+    let whisperMode = false;
+    let whisperPipeline = null;
+    let whisperStream = null;
+    let whisperCtx = null;
+    let whisperProc = null;
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function downsampleTo16k(buffer, inputRate) {
+      if (inputRate === 16000) return buffer;
+      const ratio = inputRate / 16000;
+      const outLen = Math.round(buffer.length / ratio);
+      const out = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const idx = i * ratio;
+        const lo = Math.floor(idx);
+        const hi = Math.min(lo + 1, buffer.length - 1);
+        const frac = idx - lo;
+        out[i] = buffer[lo] * (1 - frac) + buffer[hi] * frac;
+      }
+      return out;
+    }
+
+    async function stopWhisperVoice() {
+      whisperMode = false;
+      voiceActive = false;
+      if (whisperProc) { try { whisperProc.disconnect(); } catch {} whisperProc = null; }
+      if (whisperCtx) { try { await whisperCtx.close(); } catch {} whisperCtx = null; }
+      if (whisperStream) { whisperStream.getTracks().forEach(t => t.stop()); whisperStream = null; }
+      const btn = document.getElementById('voiceBtn');
+      btn.classList.remove('active');
+      btn.textContent = 'Start Voice (V)';
+      setStat('voiceDot', 'voiceVal', false, 'Paused (Press V)');
+    }
+
+    async function startWhisperFallback(reason) {
+      const btn = document.getElementById('voiceBtn');
+      whisperMode = true;
+      voiceActive = true;
+      btn.classList.add('active');
+      btn.textContent = 'Stop Whisper Voice (V)';
+
+      try {
+        if (!whisperPipeline) {
+          setStat('voiceDot', 'voiceVal', true, `${reason} -> Loading Whisper AI...`);
+          const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/+esm');
+          env.allowLocalModels = false;
+          whisperPipeline = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', { quantized: true });
+        }
+
+        whisperStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        whisperCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = whisperCtx.createMediaStreamSource(whisperStream);
+        whisperProc = whisperCtx.createScriptProcessor(4096, 1, 1);
+
+        let chunks = [];
+        let speaking = false;
+        let lastVoiceAt = 0;
+        let transcribing = false;
+        const sampleRate = whisperCtx.sampleRate;
+
+        setStat('voiceDot', 'voiceVal', true, 'Whisper AI Listening...');
+
+        whisperProc.onaudioprocess = async (e) => {
+          if (!whisperMode || transcribing) return;
+          const input = new Float32Array(e.inputBuffer.getChannelData(0));
+          let sumSq = 0;
+          for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+          const rms = Math.sqrt(sumSq / input.length);
+          const nowMs = performance.now();
+
+          if (rms > 0.014) {
+            speaking = true;
+            lastVoiceAt = nowMs;
+            chunks.push(input);
+            document.getElementById('rawSpeechVal').textContent = 'Listening to speech...';
+          } else if (speaking) {
+            chunks.push(input);
+            const totalSamples = chunks.reduce((acc, c) => acc + c.length, 0);
+            const silenceMs = nowMs - lastVoiceAt;
+            if (silenceMs > 750 || totalSamples > sampleRate * 5) {
+              speaking = false;
+              const merged = new Float32Array(totalSamples);
+              let off = 0;
+              for (const c of chunks) { merged.set(c, off); off += c.length; }
+              chunks = [];
+              if (totalSamples < sampleRate * 0.45) return;
+
+              transcribing = true;
+              setStat('voiceDot', 'voiceVal', true, 'Whisper Transcribing...');
+              try {
+                const audio16k = downsampleTo16k(merged, sampleRate);
+                const out = await whisperPipeline(audio16k);
+                const text = (out && out.text ? out.text : '').replace(/\[[^\]]*\]|\([^)]*\)/g, '').trim();
+                if (text && text.length > 1) {
+                  storeSpeechUtterance(text);
+                }
+              } catch (err) {
+                setStat('voiceDot', 'voiceVal', false, `Whisper error: ${err.message || err}`, true);
+              } finally {
+                transcribing = false;
+                if (whisperMode) setStat('voiceDot', 'voiceVal', true, 'Whisper AI Listening...');
+              }
+            }
+          }
+        };
+
+        const zeroGain = whisperCtx.createGain();
+        zeroGain.gain.value = 0;
+        source.connect(whisperProc);
+        whisperProc.connect(zeroGain);
+        zeroGain.connect(whisperCtx.destination);
+      } catch (err) {
+        whisperMode = false;
+        voiceActive = false;
+        btn.classList.remove('active');
+        btn.textContent = 'Start Voice (V)';
+        setStat('voiceDot', 'voiceVal', false, `Mic/Whisper error: ${err.message || err}`, true);
+      }
+    }
 
     function toggleVoice() {
       const btn = document.getElementById('voiceBtn');
+      if (whisperMode) {
+        stopWhisperVoice();
+        return;
+      }
       if (!SpeechRec) {
-        setStat('voiceDot', 'voiceVal', false, 'Use Chrome/Edge for Web Speech', true);
+        startWhisperFallback('No Web Speech API');
         return;
       }
       if (voiceActive && recognition) {
@@ -873,10 +995,21 @@
         }
       };
       recognition.onerror = (err) => {
+        if (err.error === 'network' || err.error === 'service-not-allowed') {
+          voiceActive = false;
+          try { recognition.abort(); } catch {}
+          startWhisperFallback('Web Speech network blocked');
+          return;
+        }
+        if (err.error === 'not-allowed') {
+          voiceActive = false;
+          btn.classList.remove('active');
+          btn.textContent = 'Start Voice (V)';
+        }
         setStat('voiceDot', 'voiceVal', false, `Speech error: ${err.error}`, true);
       };
       recognition.onend = () => {
-        if (voiceActive) {
+        if (voiceActive && !whisperMode) {
           try { recognition.start(); } catch {}
         }
       };
