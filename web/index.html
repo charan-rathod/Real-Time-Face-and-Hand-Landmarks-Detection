@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Real-Time Face, Hand & Pose Landmarks Detection</title>
+  <title>AI Human Interaction System & Analytics Dashboard</title>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
@@ -16,7 +16,8 @@
       --muted: #93a1b8;
       --accent: #38bdf8;
       --ok: #34d399;
-      --warn: #f87171;
+      --warn: #fbbf24;
+      --alert: #ef4444;
     }
     * { box-sizing: border-box; }
     body {
@@ -24,15 +25,10 @@
       font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 20px;
+      padding: 18px;
     }
+    .container { max-width: 1320px; margin: 0 auto; }
     .header {
-      width: 100%;
-      max-width: 1200px;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
@@ -40,31 +36,28 @@
       gap: 12px;
       margin-bottom: 16px;
     }
-    h1 { font-size: 1.25rem; margin: 0; }
-    .sub { color: var(--muted); font-size: 0.875rem; margin-top: 4px; }
+    h1 { font-size: 1.3rem; margin: 0; }
+    .sub { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; }
     button {
       background: var(--card);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 8px;
       cursor: pointer;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       font-weight: 500;
     }
     button.primary { background: #0284c7; border-color: #0ea5e9; }
     button.active { border-color: var(--ok); color: var(--ok); }
-    .layout {
-      width: 100%;
-      max-width: 1200px;
+    .main-grid {
       display: grid;
-      grid-template-columns: 1fr 360px;
+      grid-template-columns: 1fr 390px;
       gap: 16px;
+      margin-bottom: 18px;
     }
-    @media (max-width: 960px) {
-      .layout { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 1000px) { .main-grid { grid-template-columns: 1fr; } }
     .stage {
       position: relative;
       background: #05070b;
@@ -77,60 +70,100 @@
       justify-content: center;
     }
     video { display: none; }
-    canvas { width: 100%; height: 100%; object-fit: contain; }
-    .fps-badge {
+    canvas#canvas { width: 100%; height: 100%; object-fit: contain; }
+    .badge {
       position: absolute;
       top: 12px;
-      left: 12px;
-      background: rgba(11, 14, 20, 0.8);
+      background: rgba(11, 14, 20, 0.82);
       border: 1px solid var(--border);
       padding: 6px 12px;
       border-radius: 8px;
       font-weight: 700;
-      color: var(--accent);
-      font-size: 0.95rem;
+      font-size: 0.86rem;
     }
-    .emotion-badge {
-      position: absolute;
-      top: 12px;
-      right: 12px;
-      background: rgba(11, 14, 20, 0.8);
-      border: 1px solid var(--border);
-      padding: 6px 12px;
-      border-radius: 8px;
-      font-weight: 600;
-      color: #fde047;
-      font-size: 0.9rem;
-    }
+    #fpsBadge { left: 12px; color: var(--accent); }
+    #topRightBadge { right: 12px; color: #fde047; }
+    #topRightBadge.drowsy { border-color: var(--alert); color: #fecaca; background: rgba(127, 29, 29, 0.9); }
     .panel {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
-    .panel h2 { font-size: 0.85rem; margin: 0; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .panel h2, .section-title {
+      font-size: 0.78rem;
+      margin: 4px 0 2px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
     .stat {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      padding: 9px 11px;
+      padding: 8px 10px;
       background: rgba(255,255,255,0.02);
       border: 1px solid var(--border);
       border-radius: 8px;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
     }
     .stat strong { text-align: right; font-weight: 600; }
-    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 8px; background: var(--warn); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 7px; background: #64748b; }
     .dot.on { background: var(--ok); }
-    .note { font-size: 0.78rem; color: var(--muted); line-height: 1.45; margin: 4px 0 0; }
+    .dot.alert { background: var(--alert); }
+
+    .dashboard {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .dash-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .kpi .k-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
+    .kpi .k-val { font-size: 1.28rem; font-weight: 700; color: var(--accent); margin-top: 4px; }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 1000px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-card {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    canvas#timelineCanvas { width: 100%; height: 140px; display: block; }
+    .bar-row { display: flex; justify-content: space-between; font-size: 0.8rem; margin: 7px 0 3px; }
+    .bar-bg { height: 7px; background: #1e293b; border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--ok); transition: width 0.15s ease; }
     .error {
       position: absolute;
       padding: 16px 20px;
-      background: rgba(127, 29, 29, 0.9);
+      background: rgba(127, 29, 29, 0.92);
       border: 1px solid #ef4444;
       border-radius: 10px;
       max-width: 85%;
@@ -140,236 +173,300 @@
   </style>
 </head>
 <body>
-  <div class="header">
-    <div>
-      <h1>Real-Time Face, Hand &amp; Pose Landmarks Detection</h1>
-      <div class="sub">Face structure &amp; ratios, eye/blink rate, gaze turning, emotions, and hand state</div>
-    </div>
-    <div class="controls">
-      <button id="startBtn" class="primary">Start Camera</button>
-      <button id="drawBtn" class="active">Landmarks (D)</button>
-      <button id="poseBtn" class="active">Pose (P)</button>
-      <button id="fpsBtn" class="active">FPS (F)</button>
-      <button id="shotBtn">Screenshot (S)</button>
-    </div>
-  </div>
-
-  <div class="layout">
-    <div class="stage">
-      <video id="video" playsinline></video>
-      <canvas id="canvas" width="800" height="600"></canvas>
-      <div id="fpsBadge" class="fps-badge">FPS: 0.0</div>
-      <div id="emotionBadge" class="emotion-badge">Emotion: Waiting</div>
-      <div id="errorBox" class="error"></div>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>AI Human Interaction System &amp; Analytics Dashboard</h1>
+        <div class="sub">478 Face + 21/Hand + 33 Pose Landmarks &bull; ML Expressions &bull; Drowsiness &bull; Sign Language &bull; Squats &bull; Virtual Pointer</div>
+      </div>
+      <div class="controls">
+        <button id="startBtn" class="primary">Start Camera</button>
+        <button id="drawBtn" class="active">Landmarks (D)</button>
+        <button id="poseBtn" class="active">Pose (P)</button>
+        <button id="fpsBtn" class="active">FPS (F)</button>
+        <button id="mouseBtn">V-Mouse (M)</button>
+        <button id="shotBtn">Screenshot (S)</button>
+        <button id="resetBtn">Reset (R)</button>
+      </div>
     </div>
 
-    <aside class="panel">
-      <h2>Face, Eyes &amp; Emotion</h2>
-      <div class="stat"><span><span id="faceDot" class="dot"></span>Face Structure</span><strong id="faceVal">Waiting</strong></div>
-      <div class="stat"><span><span id="emotionDot" class="dot"></span>Emotion</span><strong id="emotionVal">Waiting</strong></div>
-      <div class="stat"><span><span id="eyeDot" class="dot"></span>Eyes (EAR)</span><strong id="eyeVal">Waiting</strong></div>
-      <div class="stat"><span><span id="blinkDot" class="dot"></span>Blinks / Rate</span><strong id="blinkVal">0 | 0.0/min</strong></div>
-      <div class="stat"><span><span id="gazeDot" class="dot"></span>Eye Turning</span><strong id="gazeVal">Waiting</strong></div>
+    <div class="main-grid">
+      <div class="stage">
+        <video id="video" playsinline></video>
+        <canvas id="canvas" width="800" height="600"></canvas>
+        <div id="fpsBadge" class="badge">FPS: 0.0</div>
+        <div id="topRightBadge" class="badge">Waiting for Camera</div>
+        <div id="errorBox" class="error"></div>
+      </div>
 
-      <h2 style="margin-top:4px;">Hands &amp; Pose</h2>
-      <div class="stat"><span><span id="leftDot" class="dot"></span>Left Hand</span><strong id="leftVal">None</strong></div>
-      <div class="stat"><span><span id="rightDot" class="dot"></span>Right Hand</span><strong id="rightVal">None</strong></div>
-      <div class="stat"><span><span id="poseDot" class="dot"></span>Body Pose</span><strong id="poseVal">Waiting</strong></div>
+      <aside class="panel">
+        <h2>Face, ML Emotion &amp; Drowsiness</h2>
+        <div class="stat"><span><span id="faceDot" class="dot"></span>Face Structure</span><strong id="faceVal">Waiting</strong></div>
+        <div class="stat"><span><span id="exprDot" class="dot"></span>ML Expression</span><strong id="exprVal">Waiting</strong></div>
+        <div class="stat"><span><span id="eyeDot" class="dot"></span>Eyes / Gaze</span><strong id="eyeVal">Waiting</strong></div>
+        <div class="stat"><span><span id="drowsyDot" class="dot"></span>Drowsiness</span><strong id="drowsyVal">Alert | Yawns: 0</strong></div>
 
-      <p class="note">
-        <strong>Shortcuts:</strong> <code>D</code> landmarks, <code>P</code> pose, <code>F</code> FPS, <code>S</code> screenshot.<br />
-        Face shapes, emotions (Laughing, Happy, Sad, Serious Look, Surprised, Neutral), eye turning, and hand states use geometric MediaPipe landmark heuristics.
-      </p>
-    </aside>
+        <h2>Hands, Sign Vocab &amp; V-Mouse</h2>
+        <div class="stat"><span><span id="leftDot" class="dot"></span>Left Hand</span><strong id="leftVal">None</strong></div>
+        <div class="stat"><span><span id="rightDot" class="dot"></span>Right Hand</span><strong id="rightVal">None</strong></div>
+        <div class="stat"><span><span id="signDot" class="dot"></span>Sign Language</span><strong id="signVal">None</strong></div>
+        <div class="stat"><span><span id="mouseDot" class="dot"></span>Virtual Pointer</span><strong id="mouseVal">Disabled (M)</strong></div>
+
+        <h2>Body Posture &amp; Exercise</h2>
+        <div class="stat"><span><span id="poseDot" class="dot"></span>Posture / Squats</span><strong id="poseVal">Waiting</strong></div>
+      </aside>
+    </div>
+
+    <section class="dashboard">
+      <div class="dash-header">
+        <div>
+          <h2 style="margin:0;font-size:1rem;">Real-Time Session Analytics Dashboard</h2>
+          <div class="sub">Live telemetry across expressions, drowsiness, signs, squats, and virtual pointer interactions</div>
+        </div>
+        <div class="controls">
+          <button id="exportJsonBtn">Export JSON</button>
+          <button id="exportCsvBtn">Export CSV</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k-label">Frames</div><div class="k-val" id="kpiFrames">0</div></div>
+        <div class="kpi"><div class="k-label">Avg FPS</div><div class="k-val" id="kpiFps">0.0</div></div>
+        <div class="kpi"><div class="k-label">Blinks</div><div class="k-val" id="kpiBlinks">0</div></div>
+        <div class="kpi"><div class="k-label">Blink Rate</div><div class="k-val" id="kpiBlinkRate">0.0/m</div></div>
+        <div class="kpi"><div class="k-label">Yawns</div><div class="k-val" id="kpiYawns">0</div></div>
+        <div class="kpi"><div class="k-label">Drowsy Alerts</div><div class="k-val" id="kpiAlerts">0</div></div>
+        <div class="kpi"><div class="k-label">Squats</div><div class="k-val" id="kpiSquats">0</div></div>
+        <div class="kpi"><div class="k-label">V-Clicks</div><div class="k-val" id="kpiClicks">0</div></div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="chart-card">
+          <div class="section-title">FPS (Blue) &amp; Eye Aspect Ratio x50 (Green) Timeline</div>
+          <canvas id="timelineCanvas" width="420" height="140"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="section-title">ML Facial Expression Probabilities</div>
+          <div id="exprBars"></div>
+        </div>
+        <div class="chart-card">
+          <div class="section-title">Session Sign &amp; Posture Counts</div>
+          <div id="sessionBars"></div>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
+    const timelineCanvas = document.getElementById('timelineCanvas');
+    const tctx = timelineCanvas.getContext('2d');
     const fpsBadge = document.getElementById('fpsBadge');
-    const emotionBadge = document.getElementById('emotionBadge');
+    const topRightBadge = document.getElementById('topRightBadge');
     const errorBox = document.getElementById('errorBox');
 
     let showLandmarks = true;
     let showPose = true;
     let showFps = true;
+    let mouseEnabled = false;
     let lastTime = performance.now();
     let smoothedFps = 0;
-    let camera = null;
 
-    // Blink tracker state
-    const EAR_THRESHOLD = 0.21;
-    let closedFrames = 0;
-    let blinkCount = 0;
-    const blinkTimestamps = [];
-    let blinkStartTime = null;
+    // Load exported scikit-learn MLP weights
+    let mlpModel = null;
+    fetch('./expression_model.json').then(r => r.json()).then(m => { mlpModel = m; }).catch(() => {});
+
+    // Session state
+    const state = {
+      startTime: performance.now(),
+      frames: 0,
+      fpsSum: 0,
+      closedFrames: 0,
+      blinkCount: 0,
+      blinkTimestamps: [],
+      eyeClosedSince: null,
+      yawnSince: null,
+      yawnCounted: false,
+      yawnCount: 0,
+      drowsyAlerts: 0,
+      wasDrowsy: false,
+      squatStage: 'UP',
+      squatCount: 0,
+      mouseClicks: 0,
+      lastClickAt: 0,
+      smoothMouse: { x: 0.5, y: 0.5 },
+      signCounts: {},
+      postureCounts: {},
+      timeline: [],
+      samples: [],
+    };
 
     const aspectRatio = canvas.width / canvas.height;
     const dist2d = (a, b) => Math.hypot((a.x - b.x) * aspectRatio, a.y - b.y);
     const FINGER_NAMES = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
 
-    function analyzeHand(lms, handedness) {
-      if (!lms || lms.length < 21) return { active: false, text: 'Not detected' };
-      const wrist = lms[0];
-      const pinkyMcp = lms[17];
-      const indexMcp = lms[5];
+    function runMlp(feats) {
+      if (!mlpModel) return { label: 'Loading ML...', confidence: 0, probs: {} };
+      let x = feats.map((v, i) => (v - mlpModel.mean[i]) / mlpModel.scale[i]);
+      for (let layer = 0; layer < mlpModel.coefs.length; layer++) {
+        const W = mlpModel.coefs[layer];
+        const b = mlpModel.intercepts[layer];
+        const out = new Array(b.length).fill(0);
+        for (let j = 0; j < b.length; j++) {
+          let sum = b[j];
+          for (let i = 0; i < x.length; i++) sum += x[i] * W[i][j];
+          out[j] = layer < mlpModel.coefs.length - 1 ? Math.max(0, sum) : sum;
+        }
+        x = out;
+      }
+      const maxLogit = Math.max(...x);
+      const exps = x.map(v => Math.exp(v - maxLogit));
+      const sumExp = exps.reduce((a, b) => a + b, 0);
+      const probs = exps.map(v => v / sumExp);
+      const probMap = {};
+      let bestIdx = 0;
+      mlpModel.classes.forEach((c, i) => {
+        probMap[c] = probs[i];
+        if (probs[i] > probs[bestIdx]) bestIdx = i;
+      });
+      return { label: mlpModel.classes[bestIdx], confidence: probs[bestIdx], probs: probMap };
+    }
+
+    function analyzeHandAndSign(lms, handedness) {
+      if (!lms || lms.length < 21) return { active: false, text: 'Not detected', sign: 'None', pinchRatio: 1, states: {} };
+      const wrist = lms[0], pinkyMcp = lms[17], indexMcp = lms[5];
       let thumbOpen = dist2d(lms[4], pinkyMcp) > dist2d(lms[3], pinkyMcp) * 1.12;
       if (!thumbOpen) {
-        const rightSideThumb = handedness === 'Left' || indexMcp.x > pinkyMcp.x;
-        thumbOpen = rightSideThumb ? lms[4].x > lms[3].x + 0.02 : lms[4].x < lms[3].x - 0.02;
+        const rightSide = handedness === 'Left' || indexMcp.x > pinkyMcp.x;
+        thumbOpen = rightSide ? lms[4].x > lms[3].x + 0.02 : lms[4].x < lms[3].x - 0.02;
       }
-
-      const tips = [8, 12, 16, 20];
-      const pips = [6, 10, 14, 18];
-      const openOthers = tips.map((t, i) => {
-        const p = pips[i];
-        return lms[t].y < lms[p].y - 0.015 && dist2d(lms[t], wrist) > dist2d(lms[p], wrist) * 1.02;
-      });
-      const states = [thumbOpen, ...openOthers];
-      const openFingers = FINGER_NAMES.filter((_, i) => states[i]);
+      const tips = [8, 12, 16, 20], pips = [6, 10, 14, 18];
+      const openOthers = tips.map((t, i) => lms[t].y < lms[pips[i]].y - 0.015 && dist2d(lms[t], wrist) > dist2d(lms[pips[i]], wrist) * 1.02);
+      const [i, m, r, p] = openOthers;
+      const t = thumbOpen;
+      const openFingers = FINGER_NAMES.filter((_, idx) => [t, i, m, r, p][idx]);
       const count = openFingers.length;
+
+      const palmScale = Math.max(dist2d(wrist, lms[9]), 1e-6);
+      const pinchRatio = dist2d(lms[4], lms[8]) / palmScale;
+      const midPinch = dist2d(lms[4], lms[12]) / palmScale;
 
       let gesture = `${count} Finger${count === 1 ? '' : 's'}`;
       if (count === 5) gesture = 'Open Palm';
       else if (count === 0) gesture = 'Closed Fist';
-      else if (openOthers[0] && openOthers[1] && !openOthers[2] && !openOthers[3]) gesture = 'Peace Sign';
-      else if (thumbOpen && !openOthers.some(Boolean) && lms[4].y < lms[2].y - 0.04 && lms[4].y < wrist.y - 0.04) {
-        gesture = 'Thumbs Up';
-      }
+      else if (i && m && !r && !p) gesture = 'Peace Sign';
+      else if (t && !i && !m && !r && !p && lms[4].y < lms[2].y - 0.04) gesture = 'Thumbs Up';
 
-      const palmScale = Math.max(dist2d(wrist, lms[9]), 1e-6);
-      const pinchRatio = dist2d(lms[4], lms[8]) / palmScale;
-      const isPinching = pinchRatio < 0.35 && count > 0;
+      let sign = 'Unknown';
+      if (pinchRatio < 0.35 && m && r && p) sign = 'OK';
+      else if (t && i && m && r && p) sign = 'HELLO';
+      else if (count === 0) sign = 'YES';
+      else if (t && i && !m && !r && p) sign = 'I LOVE YOU';
+      else if (t && !i && !m && !r && p) sign = 'CALL ME';
+      else if (t && !i && !m && !r && !p && lms[4].y < lms[2].y - 0.04) sign = 'GOOD';
+      else if (!t && i && m && r && p) sign = 'FOUR';
+      else if ((i && m && r && !p) || (t && i && m && !r && !p)) sign = 'THREE';
+      else if (i && m && !r && !p) sign = 'PEACE / V';
+      else if (!t && i && !m && !r && !p) sign = 'ONE / POINT';
 
-      let text = gesture;
-      if (isPinching && gesture !== 'Open Palm' && gesture !== 'Closed Fist' && gesture !== 'Thumbs Up') {
-        text = 'Pinching / Holding (Thumb+Index)';
-      } else if (gesture === 'Open Palm') {
-        text = 'Open Palm (All 5)';
-      } else if (gesture === 'Closed Fist') {
-        text = 'Closed Fist (0)';
-      } else if (openFingers.length) {
-        text = `${gesture} (${openFingers.join(', ')})`;
-      }
-      return { active: true, text };
+      return {
+        active: true,
+        text: `${gesture}${openFingers.length ? ' (' + openFingers.join(', ') + ')' : ''}`,
+        sign,
+        pinchRatio,
+        midPinch,
+        states: { Thumb: t, Index: i, Middle: m, Ring: r, Pinky: p },
+        lms,
+      };
     }
 
     function computeEAR(lms, idx) {
       const [p0, p1, p2, p3, p4, p5] = idx.map(i => lms[i]);
       const h = dist2d(p0, p3);
-      if (h <= 1e-6) return 0;
-      return (dist2d(p1, p5) + dist2d(p2, p4)) / (2 * h);
+      return h > 1e-6 ? (dist2d(p1, p5) + dist2d(p2, p4)) / (2 * h) : 0;
     }
 
-    function analyzeFace(lms, nowMs) {
-      if (blinkStartTime === null) blinkStartTime = nowMs;
-      const elapsedSec = Math.min(Math.max((nowMs - blinkStartTime) / 1000, 0), 60);
-      while (blinkTimestamps.length && blinkTimestamps[0] < nowMs - 60000) blinkTimestamps.shift();
-      const getRate = () => (elapsedSec >= 2 && blinkTimestamps.length ? blinkTimestamps.length * (60 / elapsedSec) : 0);
+    function jointAngle(a, b, c) {
+      const v1x = (a.x - b.x) * aspectRatio, v1y = a.y - b.y;
+      const v2x = (c.x - b.x) * aspectRatio, v2y = c.y - b.y;
+      const m = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+      if (m <= 1e-6) return 0;
+      return Math.acos(Math.min(1, Math.max(-1, (v1x * v2x + v1y * v2y) / m))) * (180 / Math.PI);
+    }
 
-      if (!lms || lms.length < 468) {
-        closedFrames = 0;
-        return { detected: false, blinkCount, blinkRate: getRate() };
-      }
-
-      const faceHeight = dist2d(lms[10], lms[152]);
-      const faceWidth = Math.max(dist2d(lms[234], lms[454]), 1e-6);
-      const jawWidth = dist2d(lms[172], lms[397]);
-      const aspectRatio = faceHeight / faceWidth;
-      const jawRatio = jawWidth / faceWidth;
-      let shape = 'Oval';
-      if (aspectRatio >= 1.48) shape = 'Oblong / Long';
-      else if (aspectRatio <= 1.18) shape = jawRatio < 0.84 ? 'Round' : 'Square';
-      else if (jawRatio >= 0.86) shape = 'Square / Angular';
-
-      const lEar = computeEAR(lms, [33, 160, 158, 133, 153, 144]);
-      const rEar = computeEAR(lms, [362, 385, 387, 263, 373, 380]);
-      const avgEar = (lEar + rEar) / 2;
-      const isClosed = avgEar < EAR_THRESHOLD;
-      if (isClosed) {
-        closedFrames += 1;
-      } else {
-        if (closedFrames >= 1) {
-          blinkCount += 1;
-          blinkTimestamps.push(nowMs);
+    function analyzePosture(poseLms) {
+      if (!showPose) return { detected: false, text: 'Disabled' };
+      if (!poseLms || poseLms.length < 29) return { detected: false, text: 'Not detected' };
+      const angles = [];
+      for (const [h, k, a] of [[23, 25, 27], [24, 26, 28]]) {
+        if (Math.min(poseLms[h].visibility ?? 1, poseLms[k].visibility ?? 1, poseLms[a].visibility ?? 1) >= 0.4) {
+          angles.push(jointAngle(poseLms[h], poseLms[k], poseLms[a]));
         }
-        closedFrames = 0;
       }
-
-      // Gaze / eye turning using refined iris landmarks (468, 473)
-      let gaze = 'Center';
-      if (isClosed) {
-        gaze = 'Blinking / Closed';
-      } else if (lms.length >= 478) {
-        const eyeRatio = (o, i, t, b, ir) => {
-          const minX = Math.min(lms[o].x, lms[i].x), maxX = Math.max(lms[o].x, lms[i].x);
-          const minY = Math.min(lms[t].y, lms[b].y), maxY = Math.max(lms[t].y, lms[b].y);
-          return {
-            h: (lms[ir].x - minX) / Math.max(maxX - minX, 1e-6),
-            v: (lms[ir].y - minY) / Math.max(maxY - minY, 1e-6),
-          };
-        };
-        const lr = eyeRatio(33, 133, 159, 145, 468);
-        const rr = eyeRatio(263, 362, 386, 374, 473);
-        const avgH = (lr.h + rr.h) / 2;
-        const avgV = (lr.v + rr.v) / 2;
-        // Mirrored canvas flips left/right relative to raw image coordinates
-        if (avgH > 0.59) gaze = 'Looking Left';
-        else if (avgH < 0.41) gaze = 'Looking Right';
-        else if (avgV < 0.35) gaze = 'Looking Up';
-        else if (avgV > 0.65) gaze = 'Looking Down';
-      }
-
-      // Heuristic facial emotion
-      const interOcular = Math.max(dist2d(lms[33], lms[263]), 1e-6);
-      const mouthWidth = Math.max(dist2d(lms[61], lms[291]), 1e-6);
-      const mar = dist2d(lms[13], lms[14]) / mouthWidth;
-      const mouthWidthRatio = mouthWidth / interOcular;
-      const mouthCenterY = (lms[13].y + lms[14].y) / 2;
-      const cornersAvgY = (lms[61].y + lms[291].y) / 2;
-      const smileScore = (mouthCenterY - cornersAvgY) / interOcular;
-      const browHeight = (((lms[159].y - lms[105].y) + (lms[386].y - lms[334].y)) / 2) / interOcular;
-      const innerBrowGap = dist2d(lms[107], lms[336]) / interOcular;
-
-      const seriousLook = (browHeight < 0.16 || innerBrowGap < 0.22) && mar < 0.10 && smileScore <= 0.012;
-      let emotion = 'Neutral';
-      if (mar > 0.24 && (smileScore > 0.015 || mouthWidthRatio > 0.56)) emotion = 'Laughing';
-      else if (mar > 0.30 && browHeight > 0.24 && avgEar > 0.24) emotion = 'Surprised';
-      else if (smileScore > 0.022 || (mouthWidthRatio > 0.56 && smileScore > -0.01)) emotion = 'Happy / Smiling';
-      else if (smileScore < -0.038 && mar < 0.14) emotion = 'Sad';
-      else if (seriousLook) emotion = 'Serious Look';
-
-      return {
-        detected: true,
-        shape,
-        aspectRatio,
-        lEar,
-        rEar,
-        avgEar,
-        lOpen: lEar >= EAR_THRESHOLD,
-        rOpen: rEar >= EAR_THRESHOLD,
-        isClosed,
-        blinkCount,
-        blinkRate: getRate(),
-        gaze,
-        emotion,
-      };
+      if (!angles.length) return { detected: true, posture: 'Upper Body Only', text: `Upper Body | Squats: ${state.squatCount}` };
+      const avg = angles.reduce((a, b) => a + b, 0) / angles.length;
+      if (avg <= 115) state.squatStage = 'DOWN';
+      else if (avg >= 155 && state.squatStage === 'DOWN') { state.squatStage = 'UP'; state.squatCount += 1; }
+      const posture = avg <= 115 ? 'Squatting' : (avg <= 135 ? 'Sitting' : 'Standing');
+      state.postureCounts[posture] = (state.postureCounts[posture] || 0) + 1;
+      return { detected: true, posture, text: `${posture} (${avg.toFixed(0)}°) | Squats: ${state.squatCount}` };
     }
 
-    function setStat(dotId, valId, active, text) {
-      document.getElementById(dotId).classList.toggle('on', active);
+    function setStat(dotId, valId, active, text, isAlert = false) {
+      const d = document.getElementById(dotId);
+      d.classList.toggle('on', active && !isAlert);
+      d.classList.toggle('alert', isAlert);
       document.getElementById(valId).textContent = text;
+    }
+
+    function drawCharts(exprProbs) {
+      // Timeline sparkline
+      const w = timelineCanvas.width, h = timelineCanvas.height;
+      tctx.clearRect(0, 0, w, h);
+      tctx.strokeStyle = '#1e293b';
+      tctx.beginPath(); tctx.moveTo(0, h / 2); tctx.lineTo(w, h / 2); tctx.stroke();
+
+      if (state.timeline.length > 1) {
+        const plotLine = (key, scaleMax, color) => {
+          tctx.strokeStyle = color;
+          tctx.lineWidth = 2;
+          tctx.beginPath();
+          state.timeline.forEach((pt, idx) => {
+            const x = (idx / Math.max(1, state.timeline.length - 1)) * w;
+            const y = h - Math.min(1, pt[key] / scaleMax) * (h - 16) - 8;
+            idx === 0 ? tctx.moveTo(x, y) : tctx.lineTo(x, y);
+          });
+          tctx.stroke();
+        };
+        plotLine('fps', 45, '#38bdf8');
+        plotLine('earScaled', 25, '#34d399');
+      }
+
+      // ML expression bars
+      const exprEntries = Object.entries(exprProbs || {}).sort((a, b) => b[1] - a[1]);
+      document.getElementById('exprBars').innerHTML = exprEntries.length
+        ? exprEntries.map(([k, v]) => `<div class="bar-row"><span>${k}</span><strong>${(v * 100).toFixed(0)}%</strong></div><div class="bar-bg"><div class="bar-fill" style="width:${(v * 100).toFixed(1)}%"></div></div>`).join('')
+        : '<div class="sub">Show your face to see live ML probabilities</div>';
+
+      // Session sign & posture counts
+      const combined = { ...state.signCounts, ...state.postureCounts };
+      const sessEntries = Object.entries(combined).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      const maxS = Math.max(1, ...sessEntries.map(e => e[1]));
+      document.getElementById('sessionBars').innerHTML = sessEntries.length
+        ? sessEntries.map(([k, v]) => `<div class="bar-row"><span>${k}</span><strong>${v}</strong></div><div class="bar-bg"><div class="bar-fill" style="background:#38bdf8;width:${(v / maxS * 100).toFixed(1)}%"></div></div>`).join('')
+        : '<div class="sub">Events will populate as signs and postures are detected</div>';
     }
 
     function onResults(results) {
       const now = performance.now();
       const dt = (now - lastTime) / 1000;
       lastTime = now;
-      if (dt > 0) {
-        const inst = 1 / dt;
-        smoothedFps = smoothedFps > 0 ? 0.85 * smoothedFps + 0.15 * inst : inst;
-      }
+      if (dt > 0) smoothedFps = smoothedFps > 0 ? 0.85 * smoothedFps + 0.15 * (1 / dt) : (1 / dt);
+      state.frames += 1;
+      state.fpsSum += smoothedFps;
+
       fpsBadge.style.display = showFps ? 'block' : 'none';
       fpsBadge.textContent = `FPS: ${smoothedFps.toFixed(1)}`;
 
@@ -390,9 +487,7 @@
             ctx.fillStyle = '#00ffff';
             for (const id of [468, 473]) {
               const p = results.faceLandmarks[id];
-              ctx.beginPath();
-              ctx.arc(p.x * canvas.width, p.y * canvas.height, 3.5, 0, Math.PI * 2);
-              ctx.fill();
+              ctx.beginPath(); ctx.arc(p.x * canvas.width, p.y * canvas.height, 3.5, 0, Math.PI * 2); ctx.fill();
             }
           }
         }
@@ -407,79 +502,184 @@
       }
       ctx.restore();
 
-      const faceInfo = analyzeFace(results.faceLandmarks, now);
-      // Mirror swap for mirrored webcam display
-      const leftInfo = analyzeHand(results.rightHandLandmarks, 'Left');
-      const rightInfo = analyzeHand(results.leftHandLandmarks, 'Right');
+      // Face, ML expression, eye/blink, drowsiness, gaze
+      const flms = results.faceLandmarks;
+      let exprPred = { label: 'Unknown', confidence: 0, probs: {} };
+      let avgEar = 0, mar = 0, drowsyStatus = 'No Face', isDrowsy = false, gaze = 'Waiting';
 
-      if (faceInfo.detected) {
-        emotionBadge.textContent = `Mood: ${faceInfo.emotion}${faceInfo.isClosed ? ' • BLINK' : ''}`;
-        setStat('faceDot', 'faceVal', true, `${faceInfo.shape} (Ratio ${faceInfo.aspectRatio.toFixed(2)})`);
-        setStat('emotionDot', 'emotionVal', true, faceInfo.emotion);
-        setStat('eyeDot', 'eyeVal', !faceInfo.isClosed, `${faceInfo.avgEar.toFixed(2)} | L:${faceInfo.lOpen ? 'Open' : 'Closed'} R:${faceInfo.rOpen ? 'Open' : 'Closed'}`);
-        setStat('blinkDot', 'blinkVal', true, `${faceInfo.blinkCount} | ${faceInfo.blinkRate.toFixed(1)}/min`);
-        setStat('gazeDot', 'gazeVal', !faceInfo.isClosed, faceInfo.gaze);
+      if (flms && flms.length >= 468) {
+        const fh = dist2d(flms[10], flms[152]), fw = Math.max(dist2d(flms[234], flms[454]), 1e-6);
+        const ar = fh / fw, jaw = dist2d(flms[172], flms[397]) / fw;
+        const shape = ar >= 1.48 ? 'Oblong' : (ar <= 1.18 ? (jaw < 0.84 ? 'Round' : 'Square') : 'Oval');
+
+        avgEar = (computeEAR(flms, [33, 160, 158, 133, 153, 144]) + computeEAR(flms, [362, 385, 387, 263, 373, 380])) / 2;
+        const interOcular = Math.max(dist2d(flms[33], flms[263]), 1e-6);
+        const mouthWidth = Math.max(dist2d(flms[61], flms[291]), 1e-6);
+        mar = dist2d(flms[13], flms[14]) / mouthWidth;
+        const smileScore = (((flms[13].y + flms[14].y) / 2) - ((flms[61].y + flms[291].y) / 2)) / interOcular;
+        const browH = (((flms[159].y - flms[105].y) + (flms[386].y - flms[334].y)) / 2) / interOcular;
+        const browGap = dist2d(flms[107], flms[336]) / interOcular;
+        const outerLip = dist2d(flms[0], flms[17]) / interOcular;
+
+        exprPred = runMlp([avgEar, mar, mouthWidth / interOcular, smileScore, browH, browGap, outerLip]);
+
+        // Blink & Eye closure drowsiness
+        if (avgEar < 0.21) {
+          state.closedFrames += 1;
+          if (state.eyeClosedSince === null) state.eyeClosedSince = now;
+        } else {
+          if (state.closedFrames >= 1) { state.blinkCount += 1; state.blinkTimestamps.push(now); }
+          state.closedFrames = 0;
+          state.eyeClosedSince = null;
+        }
+        const closedSec = state.eyeClosedSince ? (now - state.eyeClosedSince) / 1000 : 0;
+
+        // Yawn monitor
+        let isYawning = false;
+        if (mar >= 0.50) {
+          if (state.yawnSince === null) state.yawnSince = now;
+          if ((now - state.yawnSince) / 1000 >= 0.45) {
+            isYawning = true;
+            if (!state.yawnCounted) { state.yawnCount += 1; state.yawnCounted = true; }
+          }
+        } else { state.yawnSince = null; state.yawnCounted = false; }
+
+        isDrowsy = closedSec >= 1.2 || (state.yawnCount >= 2 && isYawning);
+        if (isDrowsy && !state.wasDrowsy) state.drowsyAlerts += 1;
+        state.wasDrowsy = isDrowsy;
+        drowsyStatus = closedSec >= 1.2 ? 'DROWSY ALERT (Eyes)' : (isDrowsy ? 'DROWSY ALERT (Yawns)' : (isYawning ? 'Yawning' : 'Alert'));
+
+        // Gaze
+        gaze = avgEar < 0.21 ? 'Blinking' : 'Center';
+        if (avgEar >= 0.21 && flms.length >= 478) {
+          const minX = Math.min(flms[33].x, flms[133].x), maxX = Math.max(flms[33].x, flms[133].x);
+          const hx = (flms[468].x - minX) / Math.max(maxX - minX, 1e-6);
+          if (hx > 0.59) gaze = 'Looking Left';
+          else if (hx < 0.41) gaze = 'Looking Right';
+        }
+
+        setStat('faceDot', 'faceVal', true, `${shape} (Ratio ${ar.toFixed(2)})`);
+        setStat('exprDot', 'exprVal', true, `${exprPred.label} (${(exprPred.confidence * 100).toFixed(0)}%)`);
+        setStat('eyeDot', 'eyeVal', avgEar >= 0.21, `EAR ${avgEar.toFixed(2)} | ${gaze}`);
+        setStat('drowsyDot', 'drowsyVal', !isDrowsy, `${drowsyStatus} | Yawns: ${state.yawnCount}`, isDrowsy);
       } else {
-        emotionBadge.textContent = 'Emotion: Not detected';
+        state.eyeClosedSince = null; state.closedFrames = 0; state.wasDrowsy = false;
         setStat('faceDot', 'faceVal', false, 'Not detected');
-        setStat('emotionDot', 'emotionVal', false, 'Waiting');
+        setStat('exprDot', 'exprVal', false, 'Waiting');
         setStat('eyeDot', 'eyeVal', false, 'Not detected');
-        setStat('blinkDot', 'blinkVal', false, `${faceInfo.blinkCount} | ${faceInfo.blinkRate.toFixed(1)}/min`);
-        setStat('gazeDot', 'gazeVal', false, 'Waiting');
+        setStat('drowsyDot', 'drowsyVal', false, `No Face | Yawns: ${state.yawnCount}`);
       }
 
-      setStat('leftDot', 'leftVal', leftInfo.active, leftInfo.text);
-      setStat('rightDot', 'rightVal', rightInfo.active, rightInfo.text);
-      setStat('poseDot', 'poseVal', showPose && Boolean(results.poseLandmarks), !showPose ? 'Disabled' : (results.poseLandmarks ? `${results.poseLandmarks.length} pts` : 'Not detected'));
+      // Hands & Sign Language (mirrored display swap)
+      const leftH = analyzeHandAndSign(results.rightHandLandmarks, 'Left');
+      const rightH = analyzeHandAndSign(results.leftHandLandmarks, 'Right');
+      setStat('leftDot', 'leftVal', leftH.active, leftH.text);
+      setStat('rightDot', 'rightVal', rightH.active, rightH.text);
+      const activeSign = rightH.sign !== 'None' && rightH.sign !== 'Unknown' ? rightH.sign : leftH.sign;
+      if (activeSign !== 'None' && activeSign !== 'Unknown') state.signCounts[activeSign] = (state.signCounts[activeSign] || 0) + 1;
+      setStat('signDot', 'signVal', activeSign !== 'None' && activeSign !== 'Unknown', activeSign);
+
+      // Virtual Pointer preview on canvas (uses right hand, fallback left)
+      const ptrHand = rightH.active ? rightH : leftH;
+      let mouseAction = mouseEnabled ? 'Waiting' : 'Disabled (M)';
+      if (mouseEnabled && ptrHand.active) {
+        const tip = ptrHand.lms[8];
+        const mx = Math.min(1, Math.max(0, ((1 - tip.x) - 0.15) / 0.70));
+        const my = Math.min(1, Math.max(0, (tip.y - 0.15) / 0.70));
+        state.smoothMouse.x += (mx - state.smoothMouse.x) * 0.35;
+        state.smoothMouse.y += (my - state.smoothMouse.y) * 0.35;
+        mouseAction = 'Move';
+        if (ptrHand.states.Index && ptrHand.pinchRatio < 0.35 && now - state.lastClickAt > 450) {
+          state.mouseClicks += 1; state.lastClickAt = now; mouseAction = 'Left Click';
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(state.smoothMouse.x * canvas.width, state.smoothMouse.y * canvas.height, 12, 0, Math.PI * 2);
+        ctx.strokeStyle = mouseAction === 'Left Click' ? '#34d399' : '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+      setStat('mouseDot', 'mouseVal', mouseEnabled && ptrHand.active, mouseAction);
+
+      // Posture & Squats
+      const postureRes = analyzePosture(results.poseLandmarks);
+      setStat('poseDot', 'poseVal', postureRes.detected, postureRes.text);
+
+      // Top right badge
+      topRightBadge.classList.toggle('drowsy', isDrowsy);
+      topRightBadge.textContent = isDrowsy ? drowsyStatus : (flms ? `ML: ${exprPred.label}` : 'No Face');
+
+      // Blink rate & Analytics KPIs
+      while (state.blinkTimestamps.length && state.blinkTimestamps[0] < now - 60000) state.blinkTimestamps.shift();
+      const elapsedSec = Math.min(60, Math.max(0, (now - state.startTime) / 1000));
+      const blinkRate = elapsedSec >= 2 && state.blinkTimestamps.length ? state.blinkTimestamps.length * (60 / elapsedSec) : 0;
+
+      document.getElementById('kpiFrames').textContent = state.frames;
+      document.getElementById('kpiFps').textContent = (state.fpsSum / state.frames).toFixed(1);
+      document.getElementById('kpiBlinks').textContent = state.blinkCount;
+      document.getElementById('kpiBlinkRate').textContent = `${blinkRate.toFixed(1)}/m`;
+      document.getElementById('kpiYawns').textContent = state.yawnCount;
+      document.getElementById('kpiAlerts').textContent = state.drowsyAlerts;
+      document.getElementById('kpiSquats').textContent = state.squatCount;
+      document.getElementById('kpiClicks').textContent = state.mouseClicks;
+
+      state.timeline.push({ fps: smoothedFps, earScaled: avgEar * 50 });
+      if (state.timeline.length > 90) state.timeline.shift();
+      if (state.samples.length < 1800) {
+        state.samples.push({ t: elapsedSec.toFixed(2), fps: smoothedFps.toFixed(1), ear: avgEar.toFixed(3), mar: mar.toFixed(3), expr: exprPred.label, drowsy: drowsyStatus, sign: activeSign, squats: state.squatCount });
+      }
+      drawCharts(exprPred.probs);
     }
 
-    const holistic = new Holistic({
-      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`,
-    });
-    holistic.setOptions({
-      modelComplexity: 1,
-      smoothLandmarks: true,
-      refineFaceLandmarks: true,
-      minDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5,
-    });
+    const holistic = new Holistic({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}` });
+    holistic.setOptions({ modelComplexity: 1, smoothLandmarks: true, refineFaceLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
     holistic.onResults(onResults);
 
     async function startCamera() {
       errorBox.style.display = 'none';
       try {
-        camera = new Camera(video, {
-          onFrame: async () => { await holistic.send({ image: video }); },
-          width: 800,
-          height: 600,
-        });
-        await camera.start();
+        const cam = new Camera(video, { onFrame: async () => { await holistic.send({ image: video }); }, width: 800, height: 600 });
+        await cam.start();
         document.getElementById('startBtn').textContent = 'Camera Running';
       } catch (err) {
-        errorBox.textContent = `Camera error: ${err.message || err}. Allow webcam permission or run main.py locally.`;
+        errorBox.textContent = `Camera error: ${err.message || err}. Allow webcam access or run main.py locally.`;
         errorBox.style.display = 'block';
       }
     }
 
-    function saveScreenshot() {
-      const link = document.createElement('a');
-      link.download = `landmarks_${Date.now()}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+    function download(name, content, mime) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+      a.download = name;
+      a.click();
     }
 
     document.getElementById('startBtn').onclick = startCamera;
     document.getElementById('drawBtn').onclick = (e) => { showLandmarks = !showLandmarks; e.target.classList.toggle('active', showLandmarks); };
     document.getElementById('poseBtn').onclick = (e) => { showPose = !showPose; e.target.classList.toggle('active', showPose); };
     document.getElementById('fpsBtn').onclick = (e) => { showFps = !showFps; e.target.classList.toggle('active', showFps); };
-    document.getElementById('shotBtn').onclick = saveScreenshot;
+    document.getElementById('mouseBtn').onclick = (e) => { mouseEnabled = !mouseEnabled; e.target.classList.toggle('active', mouseEnabled); };
+    document.getElementById('shotBtn').onclick = () => { const a = document.createElement('a'); a.download = `interaction_${Date.now()}.png`; a.href = canvas.toDataURL('image/png'); a.click(); };
+    document.getElementById('resetBtn').onclick = () => {
+      state.startTime = performance.now(); state.frames = 0; state.fpsSum = 0; state.blinkCount = 0; state.blinkTimestamps = [];
+      state.yawnCount = 0; state.drowsyAlerts = 0; state.squatCount = 0; state.mouseClicks = 0;
+      state.signCounts = {}; state.postureCounts = {}; state.timeline = []; state.samples = [];
+    };
+    document.getElementById('exportJsonBtn').onclick = () => download('session_summary.json', JSON.stringify(state, null, 2), 'application/json');
+    document.getElementById('exportCsvBtn').onclick = () => {
+      const rows = ['t,fps,ear,mar,expr,drowsy,sign,squats', ...state.samples.map(s => `${s.t},${s.fps},${s.ear},${s.mar},"${s.expr}","${s.drowsy}","${s.sign}",${s.squats}`)];
+      download('session_timeline.csv', rows.join('\n'), 'text/csv');
+    };
 
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       if (k === 'd') document.getElementById('drawBtn').click();
       if (k === 'p') document.getElementById('poseBtn').click();
       if (k === 'f') document.getElementById('fpsBtn').click();
-      if (k === 's') saveScreenshot();
+      if (k === 'm') document.getElementById('mouseBtn').click();
+      if (k === 's') document.getElementById('shotBtn').click();
+      if (k === 'r') document.getElementById('resetBtn').click();
     });
   </script>
 </body>

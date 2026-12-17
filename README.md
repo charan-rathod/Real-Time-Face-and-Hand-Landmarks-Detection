@@ -1,8 +1,8 @@
-# Real-Time Face, Hand & Pose Landmarks Detection
+# AI Human Interaction System — Real-Time Face, Hand & Pose Landmarks Detection
 
-A modular, real-time Computer Vision application built with **Python**, **OpenCV**, **MediaPipe Holistic**, and **NumPy** to detect and visualize human facial contours, left/right hand skeletons (with fingertip extraction, finger counting, and geometric gesture recognition), full-body pose landmarks, and live FPS on Windows.
+A modular, real-time Computer Vision and Human-Computer Interaction system built with **Python**, **OpenCV**, **MediaPipe Holistic**, **NumPy**, and **scikit-learn**. It detects 478 face+iris landmarks, 21 landmarks per hand, and 33 body pose landmarks to power **Gesture Recognition**, **Virtual Mouse Control**, **Drowsiness Detection**, **ML Facial Expression Classification**, **Limited-Vocabulary Sign Language Recognition**, **Body Posture & Squat Counting**, and a **Session Analytics Dashboard**.
 
-> **Live Browser Demo:** [https://face-hand-landmarks.vercel.app](https://face-hand-landmarks.vercel.app)
+> **Live Browser App & Analytics Dashboard:** [https://face-hand-landmarks.vercel.app](https://face-hand-landmarks.vercel.app)
 
 ---
 
@@ -32,22 +32,20 @@ Using a single webcam feed to simultaneously track facial expressions, left and 
 | Computer Vision | OpenCV (`opencv-python`) | Webcam capture, BGR/RGB conversion, HUD rendering, screenshots |
 | ML Pipeline | MediaPipe (`mediapipe==0.10.21`) | Holistic face, hand, and pose landmark inference + drawing utilities |
 | Numerics | NumPy (`numpy<2.0`) | Array validation and overlay blending |
-| Testing | `pytest` | Automated unit and detector validation tests |
-| Live Web Preview | MediaPipe Holistic JS (`web/`) | Browser-based webcam preview hosted on Vercel |
+| ML Classifier | `scikit-learn` (`MLPClassifier` + `StandardScaler`) | 6-class facial expression prediction |
+| Testing | `pytest` | Automated unit and integration tests |
+| Live Web Dashboard | MediaPipe Holistic JS + MLP JSON (`web/`) | Browser-based live app & analytics hosted on Vercel |
 
-## 5. Features
+## 5. Features (8 Core System Modules)
 
-- **Configurable Webcam Stream (`camera.py`):** Supports custom camera index, resolution (`800x600` default), mirror toggle, Windows DirectShow (`CAP_DSHOW`) initialization, and guaranteed `.release()`.
-- **Face Landmark Detection:** Detects 468 face landmarks and draws `FACEMESH_CONTOURS` with live detection status.
-- **Dual-Hand Detection, Fingertips & Hand State:** Tracks left and right hands (21 landmarks each), extracts normalized `(x, y, z)` and pixel coordinates, isolates fingertips (`4, 8, 12, 16, 20`), lists which fingers are open, and detects thumb-index pinch/holding state.
-- **Face Structure & Proportions:** Computes face width, face height, aspect ratio, jaw-to-cheekbone ratio, eye-to-face ratio, mouth-to-face ratio, and coarse face shape (`Oval`, `Round`, `Oblong / Long`, `Square`).
-- **Eye Detection, Blinking & Blink Rate:** Computes 6-point Eye Aspect Ratio (`EAR`) for left and right eyes, tracks open/closed eye state, counts blinks, and calculates sliding-window blinks per minute (`/min`).
-- **Eye Turning / Gaze Direction:** Uses refined iris landmarks (`468`, `473` via `refine_face_landmarks=True`) to estimate gaze direction (`Center`, `Looking Left`, `Looking Right`, `Looking Up`, `Looking Down`).
-- **Facial Emotion & Serious Look Heuristics:** Uses Mouth Aspect Ratio (`MAR`), mouth corner lift, eyebrow height, and brow furrow to classify `Laughing`, `Happy / Smiling`, `Sad`, `Serious Look`, `Surprised`, and `Neutral`.
-- **Body Pose Detection:** Tracks 33 pose landmarks and renders `POSE_CONNECTIONS` (toggleable at runtime).
-- **Safe Real-Time FPS Counter:** Exponentially smoothed FPS calculation guarded against zero/negative frame deltas.
-- **Finger Counting & Gesture Recognition:** Geometric open/closed classification per finger and recognition of **Open Palm**, **Closed Fist**, **Peace Sign**, and **Thumbs Up**.
-- **Interactive HUD & Keyboard Shortcuts:** Semi-transparent status panel, active gesture pill, screenshot toast, and runtime toggles.
+1. **Real-Time Face & Hand Detection:** 468/478 face+iris landmarks, 21 landmarks per hand, 33 body pose landmarks, and smoothed FPS counter.
+2. **Hand Gesture Recognition & Finger Breakdown:** Finger counting, open-finger listing, thumb–index pinch/hold detection, and custom gestures (**Open Palm**, **Closed Fist**, **Peace Sign**, **Thumbs Up**).
+3. **Virtual Mouse Control (`virtual_mouse.py`):** Toggleable (`M` key) smoothed OS cursor movement (Index up), Left Click (Thumb+Index pinch), Right Click (Thumb+Middle pinch), and Vertical Scroll (Peace Sign).
+4. **Drowsiness Detection (`drowsiness.py`):** Tracks 6-point Eye Aspect Ratio (`EAR`), continuous eye-closure duration, blink rate (`/min`), and Mouth Aspect Ratio (`MAR`) yawning alerts.
+5. **ML Facial Expression Classification (`expression_model.py`):** `scikit-learn` `StandardScaler + MLPClassifier` trained on 7 normalized FaceMesh features predicting **Laughing**, **Happy / Smiling**, **Sad**, **Serious Look**, **Surprised**, and **Neutral**.
+6. **Sign Language Recognition (`sign_language.py`):** Temporal-smoothed recognizer for a 10-sign static vocabulary (`HELLO`, `YES`, `PEACE / V`, `GOOD`, `ONE / POINT`, `THREE`, `FOUR`, `OK`, `I LOVE YOU`, `CALL ME`).
+7. **Body Posture & Exercise Detection (`posture.py`):** Knee-angle calculation for **Standing / Sitting / Squatting** classification and automatic **Squat Rep Counting**.
+8. **Analytics Dashboard (`analytics.py` & `web/`):** Records session telemetry, exports `session_summary.json`, `session_timeline.csv`, and an interactive `analytics_dashboard.html` report (`E` key or auto-saved on quit), plus a real-time browser dashboard on Vercel.
 
 ## 6. System Architecture
 
@@ -133,11 +131,14 @@ python main.py --camera 1 --width 1280 --height 720 --no-flip
 
 | Key | Action |
 |---|---|
-| `Q` | Quit the application and release camera resources |
-| `S` | Save the current processed frame as a timestamped PNG in `output/` |
+| `Q` | Quit the application, export analytics, and release camera |
+| `S` | Save the current processed frame as a PNG in `output/` |
 | `D` | Toggle landmark and skeleton drawing (`ON` / `OFF`) |
 | `F` | Toggle the real-time FPS display (`ON` / `OFF`) |
-| `P` | Toggle body pose detection and rendering (`ON` / `OFF`) |
+| `P` | Toggle body pose & squat detection (`ON` / `OFF`) |
+| `M` | Toggle Virtual Mouse Control (`ON` / `OFF`, starts `OFF` for safety) |
+| `E` | Export `analytics_dashboard.html`, `session_summary.json`, and `session_timeline.csv` to `output/` |
+| `R` | Reset session counters (blinks, yawns, squats, analytics) |
 
 ## 9. Running Automated Tests
 
@@ -145,7 +146,7 @@ python main.py --camera 1 --width 1280 --height 720 --no-flip
 python -m pytest -v
 ```
 
-**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `19 passed` across `tests/test_detector.py` (5 tests) and `tests/test_utils.py` (14 tests).
+**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `25 passed in 9.83s` across `tests/test_detector.py` (5 tests), `tests/test_utils.py` (14 tests), and `tests/test_interaction_modules.py` (6 tests).
 
 ## 10. Core Computer Vision Concepts Explained
 

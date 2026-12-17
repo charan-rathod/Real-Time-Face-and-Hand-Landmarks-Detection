@@ -1,4 +1,4 @@
-"""MediaPipe Holistic wrapper for face, hand, and body pose landmark detection."""
+"""MediaPipe Holistic wrapper integrating all AI Human Interaction System modules."""
 
 from __future__ import annotations
 
@@ -8,7 +8,18 @@ from typing import Any
 import cv2
 import numpy as np
 
-from config import DetectorConfig
+from config import (
+    DetectorConfig,
+    DrowsinessConfig,
+    ExpressionModelConfig,
+    MouseConfig,
+    PostureConfig,
+    SignLanguageConfig,
+)
+from drowsiness import DrowsinessMonitor, DrowsinessResult
+from expression_model import ExpressionClassifier, ExpressionPrediction
+from posture import PostureMonitor, PostureResult
+from sign_language import SignLanguageRecognizer, SignRecognitionResult
 from utils import (
     BlinkTracker,
     FaceAnalysis,
@@ -18,6 +29,7 @@ from utils import (
     extract_fingertips,
     extract_landmarks,
 )
+from virtual_mouse import MouseAction, MouseBackend, NullMouseBackend, VirtualMouseController
 
 try:
     import mediapipe as mp
@@ -54,13 +66,29 @@ class DetectionResult:
     right_hand_analysis: HandAnalysis = field(default_factory=HandAnalysis)
     face_analysis: FaceAnalysis = field(default_factory=FaceAnalysis)
 
+    expression: ExpressionPrediction = field(default_factory=ExpressionPrediction)
+    drowsiness: DrowsinessResult = field(default_factory=DrowsinessResult)
+    left_sign: SignRecognitionResult = field(default_factory=SignRecognitionResult)
+    right_sign: SignRecognitionResult = field(default_factory=SignRecognitionResult)
+    posture: PostureResult = field(default_factory=PostureResult)
+    mouse_action: MouseAction = field(default_factory=MouseAction)
+
     raw_results: Any = None
 
 
 class HolisticDetector:
-    """Wraps MediaPipe Holistic to detect face, left/right hands, and pose landmarks."""
+    """Wraps MediaPipe Holistic + ML expression, drowsiness, sign, posture, and mouse modules."""
 
-    def __init__(self, config: DetectorConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: DetectorConfig | None = None,
+        drowsiness_config: DrowsinessConfig | None = None,
+        posture_config: PostureConfig | None = None,
+        sign_config: SignLanguageConfig | None = None,
+        mouse_config: MouseConfig | None = None,
+        expression_config: ExpressionModelConfig | None = None,
+        mouse_backend: MouseBackend | None = None,
+    ) -> None:
         if mp is None:
             raise ImportError(
                 "MediaPipe is not installed or failed to import. "
@@ -79,6 +107,19 @@ class HolisticDetector:
             ear_threshold=self.config.ear_threshold,
             window_seconds=self.config.blink_window_seconds,
         )
+        self._drowsiness = DrowsinessMonitor(drowsiness_config or DrowsinessConfig())
+        self._posture = PostureMonitor(posture_config or PostureConfig())
+        sign_cfg = sign_config or SignLanguageConfig()
+        self._left_sign = SignLanguageRecognizer(sign_cfg.stability_frames)
+        self._right_sign = SignLanguageRecognizer(sign_cfg.stability_frames)
+        self._expression = ExpressionClassifier(
+            (expression_config or ExpressionModelConfig()).model_path
+        )
+        self._mouse = VirtualMouseController(
+            config=mouse_config or MouseConfig(),
+            backend=mouse_backend if mouse_backend is not None else NullMouseBackend(),
+        )
+
         self._holistic = self._mp_holistic.Holistic(
             static_image_mode=self.config.static_image_mode,
             model_complexity=self.config.model_complexity,
@@ -89,13 +130,25 @@ class HolisticDetector:
             min_tracking_confidence=self.config.min_tracking_confidence,
         )
 
-    def process(self, frame_bgr: np.ndarray, detect_pose: bool = True) -> DetectionResult:
-        """Run MediaPipe Holistic inference on a BGR OpenCV frame.
+    @property
+    def mouse_enabled(self) -> bool:
+        return self._mouse.enabled
 
-        Note: OpenCV captures frames in BGR channel order, whereas MediaPipe
-        requires RGB channel order. Converting BGR -> RGB is mandatory for
-        accurate landmark detection.
-        """
+    def toggle_mouse(self) -> bool:
+        return self._mouse.toggle()
+
+    def reset_session(self) -> None:
+        self._blink_tracker = BlinkTracker(
+            ear_threshold=self.config.ear_threshold,
+            window_seconds=self.config.blink_window_seconds,
+        )
+        self._drowsiness.reset()
+        self._posture.reset()
+        self._left_sign.reset()
+        self._right_sign.reset()
+
+    def process(self, frame_bgr: np.ndarray, detect_pose: bool = True) -> DetectionResult:
+        """Run MediaPipe Holistic inference and all interaction modules on a BGR frame."""
         if frame_bgr is None or not isinstance(frame_bgr, np.ndarray) or frame_bgr.size == 0:
             raise ValueError("Input frame must be a non-empty NumPy image array.")
 
@@ -136,6 +189,48 @@ class HolisticDetector:
             frame_width=width,
             frame_height=height,
         )
+        expression_pred = self._expression.predict(
+            raw.face_landmarks,
+            frame_width=width,
+            frame_height=height,
+        )
+        drowsiness_res = self._drowsiness.update(
+            avg_ear=face_analysis.avg_ear,
+            mouth_aspect_ratio=face_analysis.mouth_aspect_ratio,
+            face_detected=face_analysis.detected,
+        )
+        left_sign = self._left_sign.update(
+            raw.left_hand_landmarks,
+            handedness="Left",
+            frame_width=width,
+            frame_height=height,
+        )
+        right_sign = self._right_sign.update(
+            raw.right_hand_landmarks,
+            handedness="Right",
+            frame_width=width,
+            frame_height=height,
+        )
+        posture_res = (
+            self._posture.update(raw.pose_landmarks, frame_width=width, frame_height=height)
+            if detect_pose
+            else PostureResult(
+                detected=False,
+                posture="Disabled",
+                knee_angle=0.0,
+                squat_count=self._posture.squat_count,
+            )
+        )
+
+        # Prefer right hand for virtual mouse control, fallback to left hand.
+        mouse_hand = raw.right_hand_landmarks if right_analysis.detected else raw.left_hand_landmarks
+        mouse_handedness = "Right" if right_analysis.detected else "Left"
+        mouse_action = self._mouse.update(
+            mouse_hand,
+            handedness=mouse_handedness,
+            frame_width=width,
+            frame_height=height,
+        )
 
         return DetectionResult(
             face_detected=len(face_lms) > 0,
@@ -155,6 +250,12 @@ class HolisticDetector:
             left_hand_analysis=left_analysis,
             right_hand_analysis=right_analysis,
             face_analysis=face_analysis,
+            expression=expression_pred,
+            drowsiness=drowsiness_res,
+            left_sign=left_sign,
+            right_sign=right_sign,
+            posture=posture_res,
+            mouse_action=mouse_action,
             raw_results=raw,
         )
 

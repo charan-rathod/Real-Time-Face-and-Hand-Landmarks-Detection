@@ -50,7 +50,6 @@ class LandmarkDrawer:
                 ),
             )
 
-            # Highlight iris centers when refine_face_landmarks provides 478 points.
             face_pts = getattr(raw.face_landmarks, "landmark", ())
             if len(face_pts) >= 478:
                 for iris_idx in (LEFT_IRIS_CENTER_ID, RIGHT_IRIS_CENTER_ID):
@@ -113,6 +112,13 @@ class LandmarkDrawer:
                 ),
             )
 
+        # Draw virtual pointer reticle when virtual mouse is active
+        ma = result.mouse_action
+        if ma.enabled and ma.active:
+            px, py = normalized_to_pixel(ma.norm_x, ma.norm_y, width, height)
+            color = self.config.status_active_color if "Click" in ma.action else self.config.fps_color
+            cv2.circle(frame, (px, py), 10, color, 2, cv2.LINE_AA)
+
         return frame
 
     def draw_hud(
@@ -125,178 +131,123 @@ class LandmarkDrawer:
         draw_pose: bool = True,
         status_message: str | None = None,
     ) -> np.ndarray:
-        """Render status card, facial ratios, eyes/blinks, gaze, emotion, and hand state."""
+        """Render status card covering all 8 AI Human Interaction System modules."""
         height, width = frame.shape[:2]
         fa = result.face_analysis
+        expr = result.expression
+        dr = result.drowsiness
         l_hand = result.left_hand_analysis
         r_hand = result.right_hand_analysis
+        pr = result.posture
+        ma = result.mouse_action
 
         panel_x1, panel_y1 = 12, 12
-        panel_x2, panel_y2 = min(445, width - 12), min(318, height - 48)
-        self._draw_translucent_box(frame, panel_x1, panel_y1, panel_x2, panel_y2, alpha=0.72)
+        panel_x2, panel_y2 = min(475, width - 12), min(345, height - 48)
+        self._draw_translucent_box(frame, panel_x1, panel_y1, panel_x2, panel_y2, alpha=0.74)
 
         font = cv2.FONT_HERSHEY_SIMPLEX
-        y = 36
+        y = 35
 
         if show_fps:
-            cv2.putText(
-                frame,
-                f"FPS: {fps:.1f}",
-                (24, y),
-                font,
-                0.68,
-                self.config.fps_color,
-                2,
-                cv2.LINE_AA,
-            )
+            cv2.putText(frame, f"FPS: {fps:.1f}", (24, y), font, 0.65, self.config.fps_color, 2, cv2.LINE_AA)
         else:
-            cv2.putText(
-                frame,
-                "FPS: HIDDEN",
-                (24, y),
-                font,
-                0.56,
-                self.config.hud_muted_color,
-                1,
-                cv2.LINE_AA,
-            )
+            cv2.putText(frame, "FPS: HIDDEN", (24, y), font, 0.55, self.config.hud_muted_color, 1, cv2.LINE_AA)
 
-        mode_text = f"Draw:{'ON' if draw_landmarks else 'OFF'}  Pose:{'ON' if draw_pose else 'OFF'}"
-        cv2.putText(
-            frame,
-            mode_text,
-            (185, y),
-            font,
-            0.46,
-            self.config.hud_muted_color,
-            1,
-            cv2.LINE_AA,
+        mode_text = (
+            f"Draw:{'ON' if draw_landmarks else 'OFF'}  "
+            f"Pose:{'ON' if draw_pose else 'OFF'}  "
+            f"Mouse:{'ON' if ma.enabled else 'OFF'}"
         )
+        cv2.putText(frame, mode_text, (165, y), font, 0.43, self.config.hud_muted_color, 1, cv2.LINE_AA)
 
-        y += 26
+        y += 24
         face_detail = (
-            f"{fa.face_shape} | Ratio {fa.face_aspect_ratio:.2f} | Eye/Face {fa.eye_to_face_ratio:.2f}"
+            f"{fa.face_shape} | Ratio {fa.face_aspect_ratio:.2f}"
             if result.face_detected
             else "Not detected"
         )
-        emotion_detail = (
-            f"{fa.emotion}{' (Serious)' if fa.serious_look and fa.emotion != 'Serious Look' else ''}"
-            if result.face_detected
+        expr_detail = (
+            f"{expr.label} ({expr.confidence * 100:.0f}%)"
+            if result.face_detected and expr.label != "Unknown"
             else "Waiting"
         )
         eye_detail = (
-            f"EAR {fa.avg_ear:.2f} | L:{'Open' if fa.left_eye_open else 'Closed'} R:{'Open' if fa.right_eye_open else 'Closed'}"
+            f"EAR {fa.avg_ear:.2f} | Blinks {fa.blink_count} ({fa.blink_rate_per_min:.1f}/m) | {fa.gaze_direction}"
             if result.face_detected
+            else f"Blinks {fa.blink_count} ({fa.blink_rate_per_min:.1f}/m)"
+        )
+        drowsy_detail = f"{dr.status} | Yawns: {dr.yawn_count}"
+        left_detail = (
+            f"{l_hand.hand_state} | Sign: {result.left_sign.sign}"
+            if result.left_hand_detected
             else "Not detected"
         )
-        blink_detail = (
-            f"{fa.blink_count} blinks | {fa.blink_rate_per_min:.1f}/min | Gaze: {fa.gaze_direction}"
-            if result.face_detected
-            else f"{fa.blink_count} blinks | {fa.blink_rate_per_min:.1f}/min"
+        right_detail = (
+            f"{r_hand.hand_state} | Sign: {result.right_sign.sign}"
+            if result.right_hand_detected
+            else "Not detected"
+        )
+        pose_detail = (
+            f"{pr.posture} ({pr.knee_angle:.0f} deg) | Squats: {pr.squat_count}"
+            if pr.detected and pr.knee_angle > 0
+            else (f"{pr.posture} | Squats: {pr.squat_count}" if draw_pose else f"Disabled | Squats: {pr.squat_count}")
         )
 
         status_rows = [
-            ("Face", result.face_detected, face_detail),
-            ("Emotion", result.face_detected, emotion_detail),
-            ("Eyes", result.face_detected and not fa.is_blinking, eye_detail),
-            ("Blink/Gaze", result.face_detected, blink_detail),
-            (
-                "Left Hand",
-                result.left_hand_detected,
-                l_hand.hand_state if result.left_hand_detected else "Not detected",
-            ),
-            (
-                "Right Hand",
-                result.right_hand_detected,
-                r_hand.hand_state if result.right_hand_detected else "Not detected",
-            ),
-            (
-                "Pose",
-                result.pose_detected,
-                f"{len(result.pose_landmarks)} pts"
-                if result.pose_detected
-                else ("Disabled" if not draw_pose else "Not detected"),
-            ),
+            ("Face", result.face_detected, face_detail, False),
+            ("ML Expr", result.face_detected, expr_detail, False),
+            ("Eyes/Gaze", result.face_detected and not fa.is_blinking, eye_detail, False),
+            ("Drowsiness", result.face_detected and not dr.is_drowsy, drowsy_detail, dr.is_drowsy),
+            ("Left Hand", result.left_hand_detected, left_detail, False),
+            ("Right Hand", result.right_hand_detected, right_detail, False),
+            ("Posture", pr.detected, pose_detail, False),
+            ("V-Mouse", ma.enabled and ma.active, ma.action, False),
         ]
 
-        for label, is_active, detail in status_rows:
+        for label, is_active, detail, is_alert in status_rows:
             if y > panel_y2 - 10:
                 break
-            color = self.config.status_active_color if is_active else self.config.status_inactive_color
+            if is_alert:
+                color = self.config.alert_color
+                text_color = self.config.alert_color
+            else:
+                color = self.config.status_active_color if is_active else self.config.status_inactive_color
+                text_color = self.config.hud_text_color if is_active else self.config.hud_muted_color
+
             cv2.circle(frame, (26, y - 4), 4, color, -1, cv2.LINE_AA)
-            cv2.putText(
-                frame,
-                f"{label}: {detail}",
-                (38, y),
-                font,
-                0.45,
-                self.config.hud_text_color if is_active else self.config.hud_muted_color,
-                1,
-                cv2.LINE_AA,
-            )
-            y += 24
+            cv2.putText(frame, f"{label}: {detail}", (38, y), font, 0.43, text_color, 1, cv2.LINE_AA)
+            y += 23
 
-        # Top-right summary pill for emotion & hand state
+        # Top-right highlight pill
         highlights: list[str] = []
-        if result.face_detected:
-            highlights.append(f"Mood: {fa.emotion}")
-            if fa.is_blinking:
-                highlights.append("BLINK")
-        if result.left_hand_detected:
-            highlights.append(f"L: {l_hand.gesture}")
-        if result.right_hand_detected:
-            highlights.append(f"R: {r_hand.gesture}")
+        if dr.is_drowsy:
+            highlights.append(dr.status)
+        elif result.face_detected:
+            highlights.append(f"ML: {expr.label}")
+        if result.right_sign.detected and result.right_sign.sign != "Unknown":
+            highlights.append(f"Sign: {result.right_sign.sign}")
+        elif result.left_sign.detected and result.left_sign.sign != "Unknown":
+            highlights.append(f"Sign: {result.left_sign.sign}")
+        if pr.squat_count > 0:
+            highlights.append(f"Squats: {pr.squat_count}")
 
-        if highlights and width >= 620:
+        if highlights and width >= 640:
             pill_text = "  |  ".join(highlights)
-            (tw, _), _ = cv2.getTextSize(pill_text, font, 0.5, 2)
+            (tw, _), _ = cv2.getTextSize(pill_text, font, 0.48, 2)
             gx2 = width - 12
             gx1 = max(panel_x2 + 12, gx2 - tw - 24)
             if gx2 - gx1 > 80:
-                self._draw_translucent_box(frame, gx1, 12, gx2, 50, alpha=0.72)
-                cv2.putText(
-                    frame,
-                    pill_text,
-                    (gx1 + 12, 36),
-                    font,
-                    0.5,
-                    self.config.emotion_color,
-                    2,
-                    cv2.LINE_AA,
-                )
+                self._draw_translucent_box(frame, gx1, 12, gx2, 48, alpha=0.74)
+                pill_color = self.config.alert_color if dr.is_drowsy else self.config.emotion_color
+                cv2.putText(frame, pill_text, (gx1 + 12, 35), font, 0.48, pill_color, 2, cv2.LINE_AA)
 
         if status_message:
-            self._draw_translucent_box(
-                frame,
-                12,
-                height - 80,
-                min(width - 12, 620),
-                height - 46,
-                alpha=0.75,
-            )
-            cv2.putText(
-                frame,
-                status_message,
-                (22, height - 57),
-                font,
-                0.5,
-                self.config.status_active_color,
-                1,
-                cv2.LINE_AA,
-            )
+            self._draw_translucent_box(frame, 12, height - 78, min(width - 12, 680), height - 44, alpha=0.78)
+            cv2.putText(frame, status_message, (22, height - 55), font, 0.48, self.config.status_active_color, 1, cv2.LINE_AA)
 
-        self._draw_translucent_box(frame, 0, height - 34, width, height, alpha=0.72, border=False)
-        shortcuts = "Q: Quit  |  S: Screenshot  |  D: Landmarks  |  F: FPS  |  P: Pose"
-        cv2.putText(
-            frame,
-            shortcuts,
-            (14, height - 12),
-            font,
-            0.46,
-            self.config.hud_text_color,
-            1,
-            cv2.LINE_AA,
-        )
+        self._draw_translucent_box(frame, 0, height - 34, width, height, alpha=0.74, border=False)
+        shortcuts = "Q:Quit  S:Shot  D:Draw  F:FPS  P:Pose  M:Mouse  E:Export Analytics  R:Reset"
+        cv2.putText(frame, shortcuts, (14, height - 12), font, 0.44, self.config.hud_text_color, 1, cv2.LINE_AA)
 
         return frame
 

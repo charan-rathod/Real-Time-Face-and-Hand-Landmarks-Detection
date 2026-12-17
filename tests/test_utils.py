@@ -251,6 +251,8 @@ def _make_face_landmarks(
     mouth_cy = 0.62
     pts[13] = LandmarkPoint(0.5, mouth_cy - mouth_open / 2.0)
     pts[14] = LandmarkPoint(0.5, mouth_cy + mouth_open / 2.0)
+    pts[0] = LandmarkPoint(0.5, mouth_cy - mouth_open / 2.0 - 0.012)
+    pts[17] = LandmarkPoint(0.5, mouth_cy + mouth_open / 2.0 + 0.012)
     pts[61] = LandmarkPoint(0.5 - mouth_width / 2.0, mouth_cy - corner_lift)
     pts[291] = LandmarkPoint(0.5 + mouth_width / 2.0, mouth_cy - corner_lift)
 
