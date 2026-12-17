@@ -2,7 +2,7 @@
 
 A modular, real-time Computer Vision application built with **Python**, **OpenCV**, **MediaPipe Holistic**, and **NumPy** to detect and visualize human facial contours, left/right hand skeletons (with fingertip extraction, finger counting, and geometric gesture recognition), full-body pose landmarks, and live FPS on Windows.
 
-> **Live Browser Demo:** *(Deployment link will be added after Vercel deployment)*
+> **Live Browser Demo:** [https://face-hand-landmarks.vercel.app](https://face-hand-landmarks.vercel.app)
 
 ---
 
@@ -140,6 +140,8 @@ python main.py --camera 1 --width 1280 --height 720 --no-flip
 ```powershell
 python -m pytest -v
 ```
+
+**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `14 passed in 4.80s` across `tests/test_detector.py` (5 tests) and `tests/test_utils.py` (9 tests).
 
 ## 10. Core Computer Vision Concepts Explained
 
