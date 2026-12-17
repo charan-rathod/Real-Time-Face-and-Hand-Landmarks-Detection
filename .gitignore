@@ -16,6 +16,10 @@ output/*.png
 output/*.jpg
 output/*.jpeg
 output/*.mp4
+output/*.json
+output/*.csv
+output/*.html
+output/*.txt
 !output/.gitkeep
 !assets/screenshots/.gitkeep
 

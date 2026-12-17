@@ -8,6 +8,7 @@ import numpy as np
 
 from config import DrawingConfig
 from detector import DetectionResult
+from speech_assistant import SpeechStatus
 from utils import LEFT_IRIS_CENTER_ID, RIGHT_IRIS_CENTER_ID, normalized_to_pixel
 
 
@@ -130,6 +131,7 @@ class LandmarkDrawer:
         draw_landmarks: bool = True,
         draw_pose: bool = True,
         status_message: str | None = None,
+        speech_status: SpeechStatus | None = None,
     ) -> np.ndarray:
         """Render status card covering all 8 AI Human Interaction System modules."""
         height, width = frame.shape[:2]
@@ -142,7 +144,7 @@ class LandmarkDrawer:
         ma = result.mouse_action
 
         panel_x1, panel_y1 = 12, 12
-        panel_x2, panel_y2 = min(475, width - 12), min(345, height - 48)
+        panel_x2, panel_y2 = min(475, width - 12), min(368, height - 96)
         self._draw_translucent_box(frame, panel_x1, panel_y1, panel_x2, panel_y2, alpha=0.74)
 
         font = cv2.FONT_HERSHEY_SIMPLEX
@@ -202,6 +204,14 @@ class LandmarkDrawer:
             ("Right Hand", result.right_hand_detected, right_detail, False),
             ("Posture", pr.detected, pose_detail, False),
             ("V-Mouse", ma.enabled and ma.active, ma.action, False),
+            (
+                "Voice",
+                speech_status.enabled and speech_status.listening if speech_status else False,
+                f"{speech_status.status_label} | Saved: {speech_status.total_utterances}"
+                if speech_status
+                else "Off",
+                False,
+            ),
         ]
 
         for label, is_active, detail, is_alert in status_rows:
@@ -241,13 +251,24 @@ class LandmarkDrawer:
                 pill_color = self.config.alert_color if dr.is_drowsy else self.config.emotion_color
                 cv2.putText(frame, pill_text, (gx1 + 12, 35), font, 0.48, pill_color, 2, cv2.LINE_AA)
 
+        if speech_status and speech_status.latest_corrected:
+            caption_y1 = height - 98
+            caption_y2 = height - 40
+            self._draw_translucent_box(frame, 12, caption_y1, width - 12, caption_y2, alpha=0.78)
+            raw_clip = speech_status.latest_raw[:72]
+            corr_clip = speech_status.latest_corrected[:72]
+            cv2.putText(frame, f"Spoken: {raw_clip}", (22, caption_y1 + 20), font, 0.43, self.config.hud_muted_color, 1, cv2.LINE_AA)
+            cv2.putText(frame, f"Corrected: {corr_clip}", (22, caption_y1 + 43), font, 0.48, self.config.status_active_color, 1, cv2.LINE_AA)
+
         if status_message:
-            self._draw_translucent_box(frame, 12, height - 78, min(width - 12, 680), height - 44, alpha=0.78)
-            cv2.putText(frame, status_message, (22, height - 55), font, 0.48, self.config.status_active_color, 1, cv2.LINE_AA)
+            toast_y2 = height - 104 if (speech_status and speech_status.latest_corrected) else height - 44
+            toast_y1 = toast_y2 - 34
+            self._draw_translucent_box(frame, 12, toast_y1, min(width - 12, 680), toast_y2, alpha=0.78)
+            cv2.putText(frame, status_message, (22, toast_y2 - 11), font, 0.48, self.config.status_active_color, 1, cv2.LINE_AA)
 
         self._draw_translucent_box(frame, 0, height - 34, width, height, alpha=0.74, border=False)
-        shortcuts = "Q:Quit  S:Shot  D:Draw  F:FPS  P:Pose  M:Mouse  E:Export Analytics  R:Reset"
-        cv2.putText(frame, shortcuts, (14, height - 12), font, 0.44, self.config.hud_text_color, 1, cv2.LINE_AA)
+        shortcuts = "Q:Quit  S:Shot  D:Draw  F:FPS  P:Pose  M:Mouse  V:Voice  E:Export  R:Reset"
+        cv2.putText(frame, shortcuts, (14, height - 12), font, 0.43, self.config.hud_text_color, 1, cv2.LINE_AA)
 
         return frame
 

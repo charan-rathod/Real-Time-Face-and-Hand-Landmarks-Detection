@@ -52,6 +52,7 @@ class SessionAnalytics:
         self.sign_counts: Counter[str] = Counter()
         self.posture_counts: Counter[str] = Counter()
         self.samples: list[FrameMetric] = []
+        self.speech_entries: list[dict[str, Any]] = []
 
     def reset(self) -> None:
         self.__init__(max_samples=self.max_samples)
@@ -114,6 +115,10 @@ class SessionAnalytics:
             self.samples.pop(0)
             self.samples.append(sample)
 
+    def set_speech_entries(self, entries: list[Any]) -> None:
+        """Attach stored speech utterances for inclusion in exported reports."""
+        self.speech_entries = [asdict(e) if hasattr(e, "__dataclass_fields__") else dict(e) for e in entries]
+
     def summary(self) -> dict[str, Any]:
         duration = round(time.perf_counter() - self._start_time, 2)
         avg_fps = round(self.fps_sum / self.total_frames, 2) if self.total_frames > 0 else 0.0
@@ -128,10 +133,12 @@ class SessionAnalytics:
             "drowsiness_alerts": self.drowsiness_alerts,
             "squat_count": self.squat_count,
             "mouse_clicks": self.mouse_clicks,
+            "speech_count": len(self.speech_entries),
             "emotion_counts": dict(self.emotion_counts),
             "gesture_counts": dict(self.gesture_counts),
             "sign_counts": dict(self.sign_counts),
             "posture_counts": dict(self.posture_counts),
+            "speech_entries": self.speech_entries,
         }
 
     def export(self, output_dir: str | Path) -> dict[str, Path]:
@@ -185,6 +192,10 @@ class SessionAnalytics:
     <div class="sub">Generated: {summary_data["generated_at"]} &bull; Duration: {summary_data["duration_seconds"]}s</div>
     <div class="kpis" id="kpis"></div>
     <div class="grid" id="charts"></div>
+    <div class="card" style="margin-top:14px;">
+      <div class="label">Speech Recognition &amp; Corrected Transcripts</div>
+      <div id="speechList" style="margin-top:8px;font-size:0.86rem;"></div>
+    </div>
   </div>
   <script>
     const data = {payload};
@@ -197,6 +208,7 @@ class SessionAnalytics:
       ['Drowsy Alerts', data.drowsiness_alerts],
       ['Squats Counted', data.squat_count],
       ['Mouse Clicks', data.mouse_clicks],
+      ['Speech Utterances', data.speech_count || 0],
     ];
     document.getElementById('kpis').innerHTML = kpiList.map(([k, v]) =>
       `<div class="card"><div class="label">${{k}}</div><div class="val">${{v}}</div></div>`
@@ -217,6 +229,14 @@ class SessionAnalytics:
       ).join('') : '<div style="color:#93a1b8;font-size:0.85rem;margin-top:8px;">No events recorded</div>';
       return `<div class="card"><div class="label">${{title}}</div>${{rows}}</div>`;
     }}).join('');
+
+    const speech = data.speech_entries || [];
+    document.getElementById('speechList').innerHTML = speech.length ? speech.map(s =>
+      `<div style="padding:8px 0;border-bottom:1px solid #252f42;">
+        <div style="color:#93a1b8;font-size:0.76rem;">${{s.timestamp}} &bull; Raw: ${{s.raw_text}}</div>
+        <div style="color:#34d399;font-weight:600;margin-top:2px;">Corrected: ${{s.corrected_text}}</div>
+      </div>`
+    ).join('') : '<div style="color:#93a1b8;">No speech transcripts recorded</div>';
   </script>
 </body>
 </html>"""

@@ -46,6 +46,7 @@ Using a single webcam feed to simultaneously track facial expressions, left and 
 6. **Sign Language Recognition (`sign_language.py`):** Temporal-smoothed recognizer for a 10-sign static vocabulary (`HELLO`, `YES`, `PEACE / V`, `GOOD`, `ONE / POINT`, `THREE`, `FOUR`, `OK`, `I LOVE YOU`, `CALL ME`).
 7. **Body Posture & Exercise Detection (`posture.py`):** Knee-angle calculation for **Standing / Sitting / Squatting** classification and automatic **Squat Rep Counting**.
 8. **Analytics Dashboard (`analytics.py` & `web/`):** Records session telemetry, exports `session_summary.json`, `session_timeline.csv`, and an interactive `analytics_dashboard.html` report (`E` key or auto-saved on quit), plus a real-time browser dashboard on Vercel.
+9. **Speech Recognition, Grammar Correction & Transcript Storage (`speech_assistant.py`):** Captures spoken audio in the background (`sounddevice` + `SpeechRecognition`, or Web Speech API in browser), displays live spoken text, removes fillers/stutters, fixes contractions/grammar/articles/punctuation into sensible sentences, and stores transcripts in `output/speech_transcript.json` and `output/speech_transcript.txt`.
 
 ## 6. System Architecture
 
@@ -137,8 +138,9 @@ python main.py --camera 1 --width 1280 --height 720 --no-flip
 | `F` | Toggle the real-time FPS display (`ON` / `OFF`) |
 | `P` | Toggle body pose & squat detection (`ON` / `OFF`) |
 | `M` | Toggle Virtual Mouse Control (`ON` / `OFF`, starts `OFF` for safety) |
+| `V` | Toggle Speech Recognition & Grammar Correction (`ON` / `OFF`) |
 | `E` | Export `analytics_dashboard.html`, `session_summary.json`, and `session_timeline.csv` to `output/` |
-| `R` | Reset session counters (blinks, yawns, squats, analytics) |
+| `R` | Reset session counters and speech transcript |
 
 ## 9. Running Automated Tests
 
@@ -146,7 +148,7 @@ python main.py --camera 1 --width 1280 --height 720 --no-flip
 python -m pytest -v
 ```
 
-**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `25 passed in 9.83s` across `tests/test_detector.py` (5 tests), `tests/test_utils.py` (14 tests), and `tests/test_interaction_modules.py` (6 tests).
+**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `28 passed` across `tests/test_detector.py` (5 tests), `tests/test_utils.py` (14 tests), `tests/test_interaction_modules.py` (6 tests), and `tests/test_speech_assistant.py` (3 tests).
 
 ## 10. Core Computer Vision Concepts Explained
 

@@ -11,9 +11,10 @@ import cv2
 
 from analytics import SessionAnalytics
 from camera import CameraError, WebcamStream
-from config import AppConfig, CameraConfig, DEFAULT_CONFIG, MouseConfig
+from config import AppConfig, CameraConfig, DEFAULT_CONFIG, MouseConfig, SpeechConfig
 from detector import HolisticDetector
 from drawing import LandmarkDrawer
+from speech_assistant import SpeechRecognizerWorker
 from utils import FPSTracker, build_screenshot_path
 from virtual_mouse import NullMouseBackend, Win32MouseBackend
 
@@ -72,9 +73,11 @@ def run_app(config: AppConfig) -> int:
     fps_tracker = FPSTracker(smoothing=config.fps_smoothing)
     drawer = LandmarkDrawer(config.drawing)
     analytics = SessionAnalytics()
+    speech_worker = SpeechRecognizerWorker(config=config.speech)
     mouse_backend = Win32MouseBackend() if sys.platform.startswith("win") else NullMouseBackend()
 
     try:
+        speech_worker.start()
         cv2.namedWindow(config.window_title, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(
             config.window_title,
@@ -120,6 +123,7 @@ def run_app(config: AppConfig) -> int:
                     draw_landmarks=draw_landmarks,
                     draw_pose=detect_pose,
                     status_message=active_status,
+                    speech_status=speech_worker.get_status(),
                 )
 
                 cv2.imshow(config.window_title, frame)
@@ -143,12 +147,18 @@ def run_app(config: AppConfig) -> int:
                     enabled = detector.toggle_mouse()
                     status_message = f"Virtual Mouse Control: {'ON' if enabled else 'OFF'}"
                     status_expires_at = time.perf_counter() + 2.5
+                elif key in (ord("v"), ord("V")):
+                    voice_on = speech_worker.toggle()
+                    status_message = f"Speech Recognition: {'ON' if voice_on else 'PAUSED'}"
+                    status_expires_at = time.perf_counter() + 2.5
                 elif key in (ord("r"), ord("R")):
                     detector.reset_session()
                     analytics.reset()
-                    status_message = "Session counters reset (blinks, yawns, squats, analytics)"
+                    speech_worker.reset()
+                    status_message = "Session counters & speech transcript reset"
                     status_expires_at = time.perf_counter() + 2.5
                 elif key in (ord("e"), ord("E")):
+                    analytics.set_speech_entries(speech_worker.storage.get_all())
                     exported = analytics.export(config.output_dir)
                     status_message = f"Analytics exported: {exported['html'].name}"
                     status_expires_at = time.perf_counter() + 3.0
@@ -165,6 +175,7 @@ def run_app(config: AppConfig) -> int:
 
             # Export final session analytics automatically on exit if frames were captured
             if analytics.total_frames > 0:
+                analytics.set_speech_entries(speech_worker.storage.get_all())
                 exported = analytics.export(config.output_dir)
                 print(f"[Analytics] Session dashboard saved to: {exported['html']}")
     except CameraError as exc:
@@ -176,6 +187,7 @@ def run_app(config: AppConfig) -> int:
         print(f"[Application Error] {exc}", file=sys.stderr)
         return 1
     finally:
+        speech_worker.stop()
         cv2.destroyAllWindows()
 
     return 0

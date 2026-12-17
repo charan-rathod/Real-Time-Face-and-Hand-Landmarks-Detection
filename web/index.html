@@ -181,6 +181,7 @@
       </div>
       <div class="controls">
         <button id="startBtn" class="primary">Start Camera</button>
+        <button id="voiceBtn">Start Voice (V)</button>
         <button id="drawBtn" class="active">Landmarks (D)</button>
         <button id="poseBtn" class="active">Pose (P)</button>
         <button id="fpsBtn" class="active">FPS (F)</button>
@@ -214,8 +215,40 @@
 
         <h2>Body Posture &amp; Exercise</h2>
         <div class="stat"><span><span id="poseDot" class="dot"></span>Posture / Squats</span><strong id="poseVal">Waiting</strong></div>
+
+        <h2>Speech Recognition &amp; Grammar</h2>
+        <div class="stat"><span><span id="voiceDot" class="dot"></span>Voice Status</span><strong id="voiceVal">Off (Press V)</strong></div>
+        <div class="stat" style="flex-direction:column;align-items:flex-start;">
+          <span class="sub" style="margin:0;">Live / Raw Speech:</span>
+          <strong id="rawSpeechVal" style="text-align:left;font-weight:500;color:#cbd5e1;">—</strong>
+        </div>
+        <div class="stat" style="flex-direction:column;align-items:flex-start;border-color:#1e3a2f;">
+          <span class="sub" style="margin:0;color:#34d399;">Corrected Sensible Output:</span>
+          <strong id="corrSpeechVal" style="text-align:left;color:#34d399;">—</strong>
+          <span id="fixesSpeechVal" class="sub" style="margin:0;font-size:0.75rem;"></span>
+        </div>
       </aside>
     </div>
+
+    <section class="dashboard" style="margin-bottom:18px;">
+      <div class="dash-header">
+        <div>
+          <h2 style="margin:0;font-size:1rem;">Speech Recognition, Grammar Correction &amp; Stored Transcripts</h2>
+          <div class="sub">Automatically cleans fillers/repetitions, fixes grammar/articles, adds punctuation, and stores transcripts locally</div>
+        </div>
+        <div class="controls">
+          <button id="exportTxtBtn">Export Transcript (.txt)</button>
+          <button id="clearSpeechBtn">Clear Transcripts</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <input id="manualSpeechInput" type="text" placeholder="Optional: type rough spoken text to test grammar correction (e.g., uh i is gonna test a apple)" style="flex:1;min-width:260px;background:#0b0e14;color:#eef2f7;border:1px solid #252f42;border-radius:8px;padding:8px 12px;font-size:0.84rem;" />
+        <button id="manualSpeechBtn">Correct &amp; Store</button>
+      </div>
+      <div id="transcriptList" style="max-height:200px;overflow-y:auto;border:1px solid #252f42;border-radius:8px;padding:10px;background:rgba(255,255,255,0.015);">
+        <div class="sub">No speech transcripts recorded yet. Click "Start Voice (V)" and speak into your microphone.</div>
+      </div>
+    </section>
 
     <section class="dashboard">
       <div class="dash-header">
@@ -238,6 +271,7 @@
         <div class="kpi"><div class="k-label">Drowsy Alerts</div><div class="k-val" id="kpiAlerts">0</div></div>
         <div class="kpi"><div class="k-label">Squats</div><div class="k-val" id="kpiSquats">0</div></div>
         <div class="kpi"><div class="k-label">V-Clicks</div><div class="k-val" id="kpiClicks">0</div></div>
+        <div class="kpi"><div class="k-label">Speeches</div><div class="k-val" id="kpiSpeeches">0</div></div>
       </div>
 
       <div class="charts-grid">
@@ -672,12 +706,209 @@
       download('session_timeline.csv', rows.join('\n'), 'text/csv');
     };
 
+    // --- Speech Recognition, Grammar & Sensibility Correction, and Storage ---
+    const STORAGE_KEY = 'ai_human_interaction_speech_transcripts_v1';
+    state.speechEntries = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      if (Array.isArray(saved)) state.speechEntries = saved;
+    } catch {}
+
+    const VOWEL_EXCEPTIONS = ['university', 'user', 'unit', 'unique', 'european', 'one', 'once', 'useful'];
+    const SILENT_H = ['hour', 'hours', 'honest', 'honor', 'honour', 'heir'];
+    const QUESTION_WORDS = new Set(['what','where','when','why','who','whom','whose','which','how','is','are','am','was','were','do','does','did','can','could','will','would','should','have','has']);
+
+    function correctSpeechText(rawInput) {
+      const rawText = (rawInput || '').replace(/\s+/g, ' ').trim();
+      if (!rawText) return { rawText: '', correctedText: '', corrections: [] };
+      const corrections = [];
+      let text = rawText;
+
+      const noFillers = text.replace(/\b(?:uh+|um+|er+|erm+|hmm+|ah+)\b,?/gi, '').replace(/\s+([,?.!])/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
+      if (noFillers && noFillers !== text) { corrections.push('Removed filler words'); text = noFillers; }
+
+      const deduped = text.replace(/\b([a-zA-Z]+)(?:\s+\1\b)+/gi, '$1');
+      if (deduped !== text) { corrections.push('Removed repeated words'); text = deduped; }
+
+      const slangRules = [
+        [/\bgonna\b/gi, 'going to'], [/\bwanna\b/gi, 'want to'], [/\bgotta\b/gi, 'got to'],
+        [/\bkinda\b/gi, 'kind of'], [/\bsorta\b/gi, 'sort of'], [/\blemme\b/gi, 'let me'], [/\bgimme\b/gi, 'give me'],
+        [/\bim\b/gi, "I'm"], [/\bive\b/gi, "I've"], [/\bdont\b/gi, "don't"], [/\bcant\b/gi, "can't"],
+        [/\bwont\b/gi, "won't"], [/\bdidnt\b/gi, "didn't"], [/\bisnt\b/gi, "isn't"], [/\barent\b/gi, "aren't"],
+        [/\bwasnt\b/gi, "wasn't"], [/\bwerent\b/gi, "weren't"], [/\bhavent\b/gi, "haven't"], [/\bhasnt\b/gi, "hasn't"],
+        [/\bcouldnt\b/gi, "couldn't"], [/\bwouldnt\b/gi, "wouldn't"], [/\bshouldnt\b/gi, "shouldn't"],
+        [/\bthats\b/gi, "that's"], [/\bwhats\b/gi, "what's"], [/\bheres\b/gi, "here's"], [/\btheres\b/gi, "there's"],
+      ];
+      const beforeSlang = text;
+      slangRules.forEach(([re, rep]) => { text = text.replace(re, rep); });
+      if (text !== beforeSlang) corrections.push('Normalized contractions');
+
+      const grammarRules = [
+        [/\bi\s+(?:is|are)\b/gi, 'I am'],
+        [/\b(you|we|they)\s+is\b/gi, '$1 are'],
+        [/\b(he|she|it)\s+are\b/gi, '$1 is'],
+        [/\b(he|she|it)\s+don't\b/gi, "$1 doesn't"],
+        [/\b(don't|do not|doesn't|does not|didn't|did not)\s+has\b/gi, '$1 have'],
+        [/\b(i|you|we|they)\s+has\b/gi, '$1 have'],
+        [/\b(he|she|it)\s+have\b/gi, '$1 has'],
+        [/\b(didn't|did not)\s+went\b/gi, '$1 go'],
+        [/\b(didn't|did not)\s+saw\b/gi, '$1 see'],
+        [/\b(didn't|did not)\s+came\b/gi, '$1 come'],
+        [/\b(didn't|did not)\s+took\b/gi, '$1 take'],
+        [/\bdid\s+went\b/gi, 'went'],
+        [/\bmore\s+better\b/gi, 'better'],
+        [/\bmost\s+best\b/gi, 'best'],
+        [/\bcan\s+able\s+to\b/gi, 'can'],
+        [/\breturn\s+back\b/gi, 'return'],
+        [/\bdiscuss\s+about\b/gi, 'discuss'],
+        [/\bits\s+(a|an|the|very|really|so|good|bad|working|not|fine|okay)\b/gi, "it's $1"],
+      ];
+      const beforeGram = text;
+      grammarRules.forEach(([re, rep]) => { text = text.replace(re, rep); });
+      if (text !== beforeGram) corrections.push('Fixed grammar/agreement');
+
+      let articleChanged = false;
+      text = text.replace(/\b(a|an)\s+([a-zA-Z]+)\b/gi, (full, art, word) => {
+        const lw = word.toLowerCase();
+        const vowelSound = ('aeiou'.includes(lw[0]) && !VOWEL_EXCEPTIONS.some(e => lw.startsWith(e))) || SILENT_H.some(e => lw.startsWith(e));
+        let desired = vowelSound ? 'an' : 'a';
+        if (art === art.toUpperCase()) desired = desired.toUpperCase();
+        else if (art[0] === art[0].toUpperCase()) desired = desired[0].toUpperCase() + desired.slice(1);
+        if (desired.toLowerCase() !== art.toLowerCase()) { articleChanged = true; return `${desired} ${word}`; }
+        return full;
+      });
+      if (articleChanged) corrections.push('Fixed a/an article');
+
+      const beforeCaps = text;
+      text = text.replace(/\bi\b/g, 'I').replace(/\bi'(m|ve|ll|d)\b/g, (_, s) => `I'${s}`);
+      text = text.replace(/(^|[.!?]\s+)([a-z])/g, (_, pre, ch) => pre + ch.toUpperCase());
+      if (text !== beforeCaps) corrections.push('Fixed capitalization');
+
+      if (text && !'.!?'.includes(text[text.length - 1])) {
+        const firstWord = text.toLowerCase().split(/[\s,']+/)[0];
+        text += QUESTION_WORDS.has(firstWord) ? '?' : '.';
+        corrections.push('Added punctuation');
+      }
+      return { rawText, correctedText: text, corrections };
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function renderTranscripts() {
+      document.getElementById('kpiSpeeches').textContent = state.speechEntries.length;
+      const box = document.getElementById('transcriptList');
+      if (!state.speechEntries.length) {
+        box.innerHTML = '<div class="sub">No speech transcripts recorded yet. Click "Start Voice (V)" and speak into your microphone.</div>';
+        return;
+      }
+      box.innerHTML = state.speechEntries.slice().reverse().map(e =>
+        `<div style="padding:8px 4px;border-bottom:1px solid #252f42;">
+          <div style="font-size:0.75rem;color:#93a1b8;">${escapeHtml(e.timestamp)} &bull; Raw: ${escapeHtml(e.rawText)}</div>
+          <div style="color:#34d399;font-weight:600;margin-top:2px;">Corrected: ${escapeHtml(e.correctedText)}</div>
+          ${e.corrections && e.corrections.length ? `<div style="font-size:0.74rem;color:#38bdf8;margin-top:2px;">Fixes: ${escapeHtml(e.corrections.join(', '))}</div>` : ''}
+        </div>`
+      ).join('');
+      const latest = state.speechEntries[state.speechEntries.length - 1];
+      document.getElementById('rawSpeechVal').textContent = latest.rawText;
+      document.getElementById('corrSpeechVal').textContent = latest.correctedText;
+      document.getElementById('fixesSpeechVal').textContent = latest.corrections.length ? `Fixes: ${latest.corrections.join(', ')}` : 'Already grammatical';
+    }
+
+    function storeSpeechUtterance(rawText) {
+      const res = correctSpeechText(rawText);
+      if (!res.correctedText) return;
+      state.speechEntries.push({
+        timestamp: new Date().toLocaleTimeString(),
+        rawText: res.rawText,
+        correctedText: res.correctedText,
+        corrections: res.corrections,
+      });
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.speechEntries)); } catch {}
+      renderTranscripts();
+    }
+
+    renderTranscripts();
+
+    let recognition = null;
+    let voiceActive = false;
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function toggleVoice() {
+      const btn = document.getElementById('voiceBtn');
+      if (!SpeechRec) {
+        setStat('voiceDot', 'voiceVal', false, 'Use Chrome/Edge for Web Speech', true);
+        return;
+      }
+      if (voiceActive && recognition) {
+        voiceActive = false;
+        recognition.stop();
+        btn.classList.remove('active');
+        btn.textContent = 'Start Voice (V)';
+        setStat('voiceDot', 'voiceVal', false, 'Paused (Press V)');
+        return;
+      }
+      recognition = new SpeechRec();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+      voiceActive = true;
+      btn.classList.add('active');
+      btn.textContent = 'Voice Listening (V)';
+      setStat('voiceDot', 'voiceVal', true, 'Listening...');
+
+      recognition.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            storeSpeechUtterance(transcript);
+          } else {
+            interim += transcript;
+          }
+        }
+        if (interim) {
+          document.getElementById('rawSpeechVal').textContent = `${interim} (speaking...)`;
+        }
+      };
+      recognition.onerror = (err) => {
+        setStat('voiceDot', 'voiceVal', false, `Speech error: ${err.error}`, true);
+      };
+      recognition.onend = () => {
+        if (voiceActive) {
+          try { recognition.start(); } catch {}
+        }
+      };
+      recognition.start();
+    }
+
+    document.getElementById('voiceBtn').onclick = toggleVoice;
+    document.getElementById('manualSpeechBtn').onclick = () => {
+      const inp = document.getElementById('manualSpeechInput');
+      if (inp.value.trim()) { storeSpeechUtterance(inp.value); inp.value = ''; }
+    };
+    document.getElementById('clearSpeechBtn').onclick = () => {
+      state.speechEntries = [];
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      document.getElementById('rawSpeechVal').textContent = '—';
+      document.getElementById('corrSpeechVal').textContent = '—';
+      document.getElementById('fixesSpeechVal').textContent = '';
+      renderTranscripts();
+    };
+    document.getElementById('exportTxtBtn').onclick = () => {
+      const text = state.speechEntries.map(e => `[${e.timestamp}]\nRaw: ${e.rawText}\nCorrected: ${e.correctedText}\nFixes: ${(e.corrections || []).join(', ')}\n`).join('\n');
+      download('speech_transcript.txt', text || 'No transcripts recorded.', 'text/plain');
+    };
+
     window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       const k = e.key.toLowerCase();
       if (k === 'd') document.getElementById('drawBtn').click();
       if (k === 'p') document.getElementById('poseBtn').click();
       if (k === 'f') document.getElementById('fpsBtn').click();
       if (k === 'm') document.getElementById('mouseBtn').click();
+      if (k === 'v') document.getElementById('voiceBtn').click();
       if (k === 's') document.getElementById('shotBtn').click();
       if (k === 'r') document.getElementById('resetBtn').click();
     });

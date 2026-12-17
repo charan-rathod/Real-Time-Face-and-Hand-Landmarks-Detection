@@ -81,6 +81,19 @@ class ExpressionModelConfig:
 
 
 @dataclass(frozen=True)
+class SpeechConfig:
+    """Microphone speech recognition, VAD energy gate, and transcript storage settings."""
+
+    enabled_by_default: bool = True
+    sample_rate: int = 16000
+    chunk_seconds: float = 3.5
+    energy_threshold: float = 0.012
+    language: str = "en-US"
+    transcript_json: Path = BASE_DIR / "output" / "speech_transcript.json"
+    transcript_txt: Path = BASE_DIR / "output" / "speech_transcript.txt"
+
+
+@dataclass(frozen=True)
 class DrawingConfig:
     """Colors (BGR) and line thickness settings for OpenCV overlays."""
 
@@ -131,6 +144,7 @@ class AppConfig:
     posture: PostureConfig = field(default_factory=PostureConfig)
     sign_language: SignLanguageConfig = field(default_factory=SignLanguageConfig)
     expression_model: ExpressionModelConfig = field(default_factory=ExpressionModelConfig)
+    speech: SpeechConfig = field(default_factory=SpeechConfig)
     drawing: DrawingConfig = field(default_factory=DrawingConfig)
 
 
