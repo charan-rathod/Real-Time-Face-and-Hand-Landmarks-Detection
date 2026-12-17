@@ -144,7 +144,7 @@ class LandmarkDrawer:
         ma = result.mouse_action
 
         panel_x1, panel_y1 = 12, 12
-        panel_x2, panel_y2 = min(475, width - 12), min(368, height - 96)
+        panel_x2, panel_y2 = min(495, width - 12), min(392, height - 96)
         self._draw_translucent_box(frame, panel_x1, panel_y1, panel_x2, panel_y2, alpha=0.74)
 
         font = cv2.FONT_HERSHEY_SIMPLEX
@@ -195,11 +195,19 @@ class LandmarkDrawer:
             else (f"{pr.posture} | Squats: {pr.squat_count}" if draw_pose else f"Disabled | Squats: {pr.squat_count}")
         )
 
+        lr = result.lip_reading
+        lip_detail = (
+            f"{lr.status} | {lr.viseme} | Word: {lr.experimental_word}"
+            if lr.detected
+            else "No Face"
+        )
+
         status_rows = [
             ("Face", result.face_detected, face_detail, False),
             ("ML Expr", result.face_detected, expr_detail, False),
             ("Eyes/Gaze", result.face_detected and not fa.is_blinking, eye_detail, False),
             ("Drowsiness", result.face_detected and not dr.is_drowsy, drowsy_detail, dr.is_drowsy),
+            ("Lip-Read", lr.is_speaking, lip_detail, False),
             ("Left Hand", result.left_hand_detected, left_detail, False),
             ("Right Hand", result.right_hand_detected, right_detail, False),
             ("Posture", pr.detected, pose_detail, False),

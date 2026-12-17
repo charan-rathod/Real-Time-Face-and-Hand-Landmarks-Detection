@@ -46,7 +46,8 @@ Using a single webcam feed to simultaneously track facial expressions, left and 
 6. **Sign Language Recognition (`sign_language.py`):** Temporal-smoothed recognizer for a 10-sign static vocabulary (`HELLO`, `YES`, `PEACE / V`, `GOOD`, `ONE / POINT`, `THREE`, `FOUR`, `OK`, `I LOVE YOU`, `CALL ME`).
 7. **Body Posture & Exercise Detection (`posture.py`):** Knee-angle calculation for **Standing / Sitting / Squatting** classification and automatic **Squat Rep Counting**.
 8. **Analytics Dashboard (`analytics.py` & `web/`):** Records session telemetry, exports `session_summary.json`, `session_timeline.csv`, and an interactive `analytics_dashboard.html` report (`E` key or auto-saved on quit), plus a real-time browser dashboard on Vercel.
-9. **Speech Recognition, Grammar Correction & Transcript Storage (`speech_assistant.py`):** Captures spoken audio in the background (`sounddevice` + `SpeechRecognition`, or Web Speech API in browser), displays live spoken text, removes fillers/stutters, fixes contractions/grammar/articles/punctuation into sensible sentences, and stores transcripts in `output/speech_transcript.json` and `output/speech_transcript.txt`.
+9. **Speech Recognition, Grammar Correction & Transcript Storage (`speech_assistant.py`):** Continuous VAD-endpointed speech capture with a 0.5s pre-roll buffer, adaptive noise floor, and audio normalization (`sounddevice` + `SpeechRecognition`, or in-browser `Whisper Base / Tiny` fallback on Web), cleans fillers/stutters, fixes grammar/agreement/articles/punctuation, and stores transcripts in `output/speech_transcript.json` and `output/speech_transcript.txt`.
+10. **Visual Lip-Movement Analysis (`lip_reader.py`):** Uses MediaPipe FaceMesh lip landmarks for real-time **Visual VAD** (`Speaking` vs. `Silent`), live **Viseme** classification (`Closed`, `Rounded`, `Wide Open`, `Spread`), and an experimental 4-word lip-command detector (`HELLO`, `YES`, `NO / OH`, `BYE / STOP`). *(Open-vocabulary lip reading from landmarks alone without audio is not supported.)*
 
 ## 6. System Architecture
 
@@ -148,7 +149,7 @@ python main.py --camera 1 --width 1280 --height 720 --no-flip
 python -m pytest -v
 ```
 
-**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `28 passed` across `tests/test_detector.py` (5 tests), `tests/test_utils.py` (14 tests), `tests/test_interaction_modules.py` (6 tests), and `tests/test_speech_assistant.py` (3 tests).
+**Observed test run (`.venv`, Python 3.12.7, Windows 11):** `30 passed` across `tests/test_detector.py` (5 tests), `tests/test_utils.py` (14 tests), `tests/test_interaction_modules.py` (6 tests), `tests/test_speech_assistant.py` (3 tests), and `tests/test_lip_reader.py` (2 tests).
 
 ## 10. Core Computer Vision Concepts Explained
 

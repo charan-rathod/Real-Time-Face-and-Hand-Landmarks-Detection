@@ -18,6 +18,7 @@ from config import (
 )
 from drowsiness import DrowsinessMonitor, DrowsinessResult
 from expression_model import ExpressionClassifier, ExpressionPrediction
+from lip_reader import LipReader, LipReadingResult
 from posture import PostureMonitor, PostureResult
 from sign_language import SignLanguageRecognizer, SignRecognitionResult
 from utils import (
@@ -72,6 +73,7 @@ class DetectionResult:
     right_sign: SignRecognitionResult = field(default_factory=SignRecognitionResult)
     posture: PostureResult = field(default_factory=PostureResult)
     mouse_action: MouseAction = field(default_factory=MouseAction)
+    lip_reading: LipReadingResult = field(default_factory=LipReadingResult)
 
     raw_results: Any = None
 
@@ -115,6 +117,7 @@ class HolisticDetector:
         self._expression = ExpressionClassifier(
             (expression_config or ExpressionModelConfig()).model_path
         )
+        self._lip_reader = LipReader()
         self._mouse = VirtualMouseController(
             config=mouse_config or MouseConfig(),
             backend=mouse_backend if mouse_backend is not None else NullMouseBackend(),
@@ -146,6 +149,7 @@ class HolisticDetector:
         self._posture.reset()
         self._left_sign.reset()
         self._right_sign.reset()
+        self._lip_reader.reset()
 
     def process(self, frame_bgr: np.ndarray, detect_pose: bool = True) -> DetectionResult:
         """Run MediaPipe Holistic inference and all interaction modules on a BGR frame."""
@@ -231,6 +235,11 @@ class HolisticDetector:
             frame_width=width,
             frame_height=height,
         )
+        lip_reading = self._lip_reader.update(
+            raw.face_landmarks,
+            frame_width=width,
+            frame_height=height,
+        )
 
         return DetectionResult(
             face_detected=len(face_lms) > 0,
@@ -256,6 +265,7 @@ class HolisticDetector:
             right_sign=right_sign,
             posture=posture_res,
             mouse_action=mouse_action,
+            lip_reading=lip_reading,
             raw_results=raw,
         )
 

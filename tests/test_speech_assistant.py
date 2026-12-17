@@ -27,6 +27,9 @@ def test_correct_speech_fixes_grammar_articles_and_questions() -> None:
     question = correct_speech_text("what is your name")
     assert question.corrected_text == "What is your name?"
 
+    extra = correct_speech_text("we was there and i should of brought alot of notes")
+    assert extra.corrected_text == "We were there and I should have brought a lot of notes."
+
 
 def test_speech_storage_and_worker_pipeline(tmp_path: Path) -> None:
     json_p = tmp_path / "speech_transcript.json"

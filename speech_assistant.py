@@ -6,6 +6,7 @@ import json
 import re
 import threading
 import time
+from collections import deque
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -100,8 +101,17 @@ _GRAMMAR_RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(he|she|it)\s+are\b", re.IGNORECASE), r"\1 is"),
     (re.compile(r"\b(he|she|it)\s+don't\b", re.IGNORECASE), r"\1 doesn't"),
     (re.compile(r"\b(don't|do not|doesn't|does not|didn't|did not)\s+has\b", re.IGNORECASE), r"\1 have"),
+    (re.compile(r"\b(don't|do not|doesn't|does not|didn't|did not)\s+(knows|goes|wants|needs|likes|works|makes)\b", re.IGNORECASE), lambda m: f"{m.group(1)} {m.group(2)[:-1]}"),
     (re.compile(r"\b(i|you|we|they)\s+has\b", re.IGNORECASE), r"\1 have"),
     (re.compile(r"\b(he|she|it)\s+have\b", re.IGNORECASE), r"\1 has"),
+    (re.compile(r"\b(you|we|they)\s+was\b", re.IGNORECASE), r"\1 were"),
+    (re.compile(r"\bi\s+ain't\b", re.IGNORECASE), "I am not"),
+    (re.compile(r"\bain't\b", re.IGNORECASE), "isn't"),
+    (re.compile(r"\b(should|could|would)\s+of\b", re.IGNORECASE), r"\1 have"),
+    (re.compile(r"\bi\s+seen\b", re.IGNORECASE), "I saw"),
+    (re.compile(r"\balot\b", re.IGNORECASE), "a lot"),
+    (re.compile(r"\byour\s+welcome\b", re.IGNORECASE), "you're welcome"),
+    (re.compile(r"\bthere\s+is\s+(many|several|multiple|two|three|four|five)\b", re.IGNORECASE), r"there are \1"),
     (re.compile(r"\b(didn't|did not)\s+went\b", re.IGNORECASE), r"\1 go"),
     (re.compile(r"\b(didn't|did not)\s+saw\b", re.IGNORECASE), r"\1 see"),
     (re.compile(r"\b(didn't|did not)\s+came\b", re.IGNORECASE), r"\1 come"),
@@ -365,8 +375,16 @@ class SpeechRecognizerWorker:
     def _default_transcribe(self, pcm_int16: np.ndarray, sample_rate: int) -> str | None:
         if sr is None:
             return None
+        # Peak-normalize quiet microphone recordings before recognition for higher accuracy.
+        arr = pcm_int16.astype(np.float32)
+        peak = float(np.max(np.abs(arr))) if arr.size > 0 else 0.0
+        if peak > 50.0:
+            scale = min(6.0, 26000.0 / peak)
+            arr = np.clip(arr * scale, -32767.0, 32767.0)
+        normalized_pcm = arr.astype(np.int16)
+
         recognizer = sr.Recognizer()
-        audio_data = sr.AudioData(pcm_int16.tobytes(), sample_rate, 2)
+        audio_data = sr.AudioData(normalized_pcm.tobytes(), sample_rate, 2)
         try:
             return recognizer.recognize_google(audio_data, language=self.config.language)
         except sr.UnknownValueError:
@@ -377,45 +395,73 @@ class SpeechRecognizerWorker:
             return None
 
     def _run_loop(self) -> None:  # pragma: no cover - hardware microphone loop
-        frames = int(self.config.sample_rate * self.config.chunk_seconds)
+        # Continuous VAD-endpointed capture: 100ms blocks with 0.5s pre-roll buffer
+        # so full sentences are transcribed without mid-word truncation.
+        block_size = max(800, int(self.config.sample_rate * 0.1))
+        pre_roll: deque[np.ndarray] = deque(maxlen=5)
+        utterance_blocks: list[np.ndarray] = []
+        speaking = False
+        last_voice_time = 0.0
+        noise_floor = self.config.energy_threshold
         transcribe = self._transcribe_fn or self._default_transcribe
 
-        while not self._stop_event.is_set():
-            with self._lock:
-                active = self._enabled
-            if not active:
-                time.sleep(0.2)
-                continue
-
-            try:
-                with self._lock:
-                    self._status.listening = True
-                    self._status.status_label = "Listening..."
-
-                recording = sd.rec(
-                    frames,
-                    samplerate=self.config.sample_rate,
-                    channels=1,
-                    dtype="int16",
-                )
-                sd.wait()
-                if self._stop_event.is_set():
-                    break
-
-                rms = float(np.sqrt(np.mean((recording.astype(np.float32) / 32768.0) ** 2)))
-                if rms < self.config.energy_threshold:
-                    continue
-
-                with self._lock:
-                    self._status.status_label = "Recognizing..."
-
-                text = transcribe(recording, self.config.sample_rate)
-                if text:
-                    self.process_text(text)
+        try:
+            with sd.InputStream(
+                samplerate=self.config.sample_rate,
+                channels=1,
+                dtype="int16",
+                blocksize=block_size,
+            ) as stream:
+                while not self._stop_event.is_set():
                     with self._lock:
-                        self._status.status_label = "Listening..."
-            except Exception:
-                with self._lock:
-                    self._status.listening = False
-                    self._status.status_label = "Mic Error"
-                time.sleep(0.8)
+                        active = self._enabled
+                    if not active:
+                        speaking = False
+                        utterance_blocks.clear()
+                        pre_roll.clear()
+                        time.sleep(0.15)
+                        continue
+
+                    data, _ = stream.read(block_size)
+                    block = data.copy().reshape(-1)
+                    rms = float(np.sqrt(np.mean((block.astype(np.float32) / 32768.0) ** 2)))
+                    now = time.perf_counter()
+
+                    threshold = max(self.config.energy_threshold, noise_floor * 2.2)
+
+                    if rms >= threshold:
+                        if not speaking:
+                            speaking = True
+                            utterance_blocks.extend(pre_roll)
+                            with self._lock:
+                                self._status.status_label = "Speaking..."
+                        utterance_blocks.append(block)
+                        last_voice_time = now
+                    elif speaking:
+                        utterance_blocks.append(block)
+                        elapsed_silence = now - last_voice_time
+                        total_samples = sum(len(b) for b in utterance_blocks)
+                        if elapsed_silence >= 0.75 or total_samples >= self.config.sample_rate * 10:
+                            speaking = False
+                            pcm = np.concatenate(utterance_blocks)
+                            utterance_blocks.clear()
+                            if len(pcm) >= int(self.config.sample_rate * 0.35):
+                                with self._lock:
+                                    self._status.status_label = "Recognizing..."
+                                text = transcribe(pcm, self.config.sample_rate)
+                                if text:
+                                    self.process_text(text)
+                            with self._lock:
+                                self._status.listening = True
+                                self._status.status_label = "Listening..."
+                    else:
+                        noise_floor = 0.92 * noise_floor + 0.08 * rms
+                        pre_roll.append(block)
+                        with self._lock:
+                            self._status.listening = True
+                            self._status.status_label = "Listening..."
+        except Exception:
+            with self._lock:
+                self._status.listening = False
+                self._status.status_label = "Mic Error"
+            time.sleep(0.5)

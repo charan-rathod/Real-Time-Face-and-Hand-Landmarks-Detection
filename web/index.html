@@ -216,7 +216,8 @@
         <h2>Body Posture &amp; Exercise</h2>
         <div class="stat"><span><span id="poseDot" class="dot"></span>Posture / Squats</span><strong id="poseVal">Waiting</strong></div>
 
-        <h2>Speech Recognition &amp; Grammar</h2>
+        <h2>Speech Recognition, Lip Reading &amp; Grammar</h2>
+        <div class="stat"><span><span id="lipDot" class="dot"></span>Lip-Read (Visual)</span><strong id="lipVal">Waiting</strong></div>
         <div class="stat"><span><span id="voiceDot" class="dot"></span>Voice Status</span><strong id="voiceVal">Off (Press V)</strong></div>
         <div class="stat" style="flex-direction:column;align-items:flex-start;">
           <span class="sub" style="margin:0;">Live / Raw Speech:</span>
@@ -237,6 +238,11 @@
           <div class="sub">Automatically cleans fillers/repetitions, fixes grammar/articles, adds punctuation, and stores transcripts locally</div>
         </div>
         <div class="controls">
+          <select id="whisperModelSelect" style="background:#131823;color:#eef2f7;border:1px solid #252f42;border-radius:8px;padding:7px 10px;font-size:0.82rem;">
+            <option value="Xenova/whisper-base.en" selected>Whisper Base (More Accurate)</option>
+            <option value="Xenova/whisper-tiny.en">Whisper Tiny (Faster)</option>
+          </select>
+          <button id="whisperDirectBtn">Use Whisper AI</button>
           <button id="exportTxtBtn">Export Transcript (.txt)</button>
           <button id="clearSpeechBtn">Clear Transcripts</button>
         </div>
@@ -448,6 +454,73 @@
       return { detected: true, posture, text: `${posture} (${avg.toFixed(0)}°) | Squats: ${state.squatCount}` };
     }
 
+    // Lip-reader state (Visual VAD, Viseme, Experimental 4-word Lip Command)
+    const lipState = {
+      marHist: [],
+      uttMar: [],
+      uttWidth: [],
+      wasSpeaking: false,
+      lastWord: 'None',
+    };
+
+    function updateLipReader(flms) {
+      if (!flms || flms.length < 468) {
+        lipState.marHist = [];
+        lipState.uttMar = [];
+        lipState.uttWidth = [];
+        lipState.wasSpeaking = false;
+        setStat('lipDot', 'lipVal', false, 'No Face');
+        return;
+      }
+      const interOcular = Math.max(dist2d(flms[33], flms[263]), 1e-6);
+      const mouthWidth = Math.max(dist2d(flms[61], flms[291]), 1e-6);
+      const mouthOpen = dist2d(flms[13], flms[14]);
+      const mar = mouthOpen / mouthWidth;
+      const widthRatio = mouthWidth / interOcular;
+
+      let viseme = 'Mid Open';
+      if (mar < 0.045) viseme = 'Closed (M/B/P)';
+      else if (mar >= 0.06 && widthRatio < 0.44) viseme = 'Rounded (O/OO)';
+      else if (mar >= 0.22 && widthRatio >= 0.44) viseme = 'Wide (A/AH)';
+      else if (widthRatio >= 0.54) viseme = 'Spread (E/EE)';
+
+      lipState.marHist.push(mar);
+      if (lipState.marHist.length > 6) lipState.marHist.shift();
+
+      let activity = 0;
+      if (lipState.marHist.length >= 3) {
+        let deltaSum = 0;
+        for (let i = 1; i < lipState.marHist.length; i++) deltaSum += Math.abs(lipState.marHist[i] - lipState.marHist[i - 1]);
+        const meanDelta = deltaSum / (lipState.marHist.length - 1);
+        const marRange = Math.max(...lipState.marHist) - Math.min(...lipState.marHist);
+        activity = meanDelta + 0.5 * marRange;
+      }
+      const isYawn = lipState.marHist.length >= 3 && Math.min(...lipState.marHist) > 0.45;
+      const isSpeaking = activity >= 0.016 && !isYawn;
+
+      if (isSpeaking) {
+        lipState.uttMar.push(mar);
+        lipState.uttWidth.push(widthRatio);
+        lipState.wasSpeaking = true;
+      } else if (lipState.wasSpeaking) {
+        if (lipState.uttMar.length >= 3) {
+          const maxM = Math.max(...lipState.uttMar), minM = Math.min(...lipState.uttMar);
+          const minW = Math.min(...lipState.uttWidth), maxW = Math.max(...lipState.uttWidth);
+          let w = 'None';
+          if (minW < 0.44 && maxM >= 0.08) w = 'NO / OH';
+          else if (lipState.uttMar[0] < 0.05 && maxM >= 0.14 && lipState.uttMar[lipState.uttMar.length - 1] < 0.07) w = 'BYE / STOP';
+          else if (maxM >= 0.22 && maxW >= 0.48) w = 'HELLO';
+          else if (maxM >= 0.10 && maxW >= 0.46 && (maxM - minM) >= 0.04) w = 'YES';
+          if (w !== 'None') lipState.lastWord = w;
+        }
+        lipState.uttMar = [];
+        lipState.uttWidth = [];
+        lipState.wasSpeaking = false;
+      }
+
+      setStat('lipDot', 'lipVal', isSpeaking, `${isSpeaking ? 'Speaking' : 'Silent'} | ${viseme} | ${lipState.lastWord}`);
+    }
+
     function setStat(dotId, valId, active, text, isAlert = false) {
       const d = document.getElementById(dotId);
       d.classList.toggle('on', active && !isAlert);
@@ -596,7 +669,9 @@
         setStat('exprDot', 'exprVal', true, `${exprPred.label} (${(exprPred.confidence * 100).toFixed(0)}%)`);
         setStat('eyeDot', 'eyeVal', avgEar >= 0.21, `EAR ${avgEar.toFixed(2)} | ${gaze}`);
         setStat('drowsyDot', 'drowsyVal', !isDrowsy, `${drowsyStatus} | Yawns: ${state.yawnCount}`, isDrowsy);
+        updateLipReader(flms);
       } else {
+        updateLipReader(null);
         state.eyeClosedSince = null; state.closedFrames = 0; state.wasDrowsy = false;
         setStat('faceDot', 'faceVal', false, 'Not detected');
         setStat('exprDot', 'exprVal', false, 'Waiting');
@@ -749,8 +824,17 @@
         [/\b(he|she|it)\s+are\b/gi, '$1 is'],
         [/\b(he|she|it)\s+don't\b/gi, "$1 doesn't"],
         [/\b(don't|do not|doesn't|does not|didn't|did not)\s+has\b/gi, '$1 have'],
+        [/\b(don't|do not|doesn't|does not|didn't|did not)\s+(knows|goes|wants|needs|likes|works|makes)\b/gi, (_, a, b) => `${a} ${b.slice(0, -1)}`],
         [/\b(i|you|we|they)\s+has\b/gi, '$1 have'],
         [/\b(he|she|it)\s+have\b/gi, '$1 has'],
+        [/\b(you|we|they)\s+was\b/gi, '$1 were'],
+        [/\bi\s+ain't\b/gi, 'I am not'],
+        [/\bain't\b/gi, "isn't"],
+        [/\b(should|could|would)\s+of\b/gi, '$1 have'],
+        [/\bi\s+seen\b/gi, 'I saw'],
+        [/\balot\b/gi, 'a lot'],
+        [/\byour\s+welcome\b/gi, "you're welcome"],
+        [/\bthere\s+is\s+(many|several|multiple|two|three|four|five)\b/gi, 'there are $1'],
         [/\b(didn't|did not)\s+went\b/gi, '$1 go'],
         [/\b(didn't|did not)\s+saw\b/gi, '$1 see'],
         [/\b(didn't|did not)\s+came\b/gi, '$1 come'],
@@ -835,10 +919,33 @@
     let voiceActive = false;
     let whisperMode = false;
     let whisperPipeline = null;
+    let whisperModelLoaded = '';
     let whisperStream = null;
     let whisperCtx = null;
     let whisperProc = null;
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function normalizeAudio(samples) {
+      let peak = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const a = Math.abs(samples[i]);
+        if (a > peak) peak = a;
+      }
+      if (peak > 0.004 && peak < 0.85) {
+        const gain = Math.min(8.0, 0.85 / peak);
+        const out = new Float32Array(samples.length);
+        for (let i = 0; i < samples.length; i++) out[i] = Math.max(-1, Math.min(1, samples[i] * gain));
+        return out;
+      }
+      return samples;
+    }
+
+    function isWhisperNoiseArtifact(text, peakRms) {
+      const low = text.toLowerCase().replace(/[.!?,]/g, '').trim();
+      if (!low || low.length < 2) return true;
+      if (peakRms < 0.025 && ['you', 'thank you', 'thanks for watching', 'bye'].includes(low)) return true;
+      return false;
+    }
 
     function downsampleTo16k(buffer, inputRate) {
       if (inputRate === 16000) return buffer;
@@ -875,11 +982,13 @@
       btn.textContent = 'Stop Whisper Voice (V)';
 
       try {
-        if (!whisperPipeline) {
-          setStat('voiceDot', 'voiceVal', true, `${reason} -> Loading Whisper AI...`);
+        const selectedModel = document.getElementById('whisperModelSelect').value || 'Xenova/whisper-base.en';
+        if (!whisperPipeline || whisperModelLoaded !== selectedModel) {
+          setStat('voiceDot', 'voiceVal', true, `${reason} -> Loading ${selectedModel.split('/')[1]}...`);
           const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/+esm');
           env.allowLocalModels = false;
-          whisperPipeline = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', { quantized: true });
+          whisperPipeline = await pipeline('automatic-speech-recognition', selectedModel, { quantized: true });
+          whisperModelLoaded = selectedModel;
         }
 
         whisperStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -887,13 +996,16 @@
         const source = whisperCtx.createMediaStreamSource(whisperStream);
         whisperProc = whisperCtx.createScriptProcessor(4096, 1, 1);
 
+        const preRoll = [];
         let chunks = [];
         let speaking = false;
         let lastVoiceAt = 0;
+        let peakSpeechRms = 0;
+        let noiseFloor = 0.010;
         let transcribing = false;
         const sampleRate = whisperCtx.sampleRate;
 
-        setStat('voiceDot', 'voiceVal', true, 'Whisper AI Listening...');
+        setStat('voiceDot', 'voiceVal', true, `Whisper (${whisperModelLoaded.split('/')[1]}) Listening...`);
 
         whisperProc.onaudioprocess = async (e) => {
           if (!whisperMode || transcribing) return;
@@ -902,9 +1014,15 @@
           for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
           const rms = Math.sqrt(sumSq / input.length);
           const nowMs = performance.now();
+          const threshold = Math.max(0.011, noiseFloor * 2.3);
 
-          if (rms > 0.014) {
-            speaking = true;
+          if (rms >= threshold) {
+            if (!speaking) {
+              speaking = true;
+              peakSpeechRms = rms;
+              chunks.push(...preRoll);
+            }
+            if (rms > peakSpeechRms) peakSpeechRms = rms;
             lastVoiceAt = nowMs;
             chunks.push(input);
             document.getElementById('rawSpeechVal').textContent = 'Listening to speech...';
@@ -912,30 +1030,36 @@
             chunks.push(input);
             const totalSamples = chunks.reduce((acc, c) => acc + c.length, 0);
             const silenceMs = nowMs - lastVoiceAt;
-            if (silenceMs > 750 || totalSamples > sampleRate * 5) {
+            if (silenceMs > 750 || totalSamples > sampleRate * 8) {
               speaking = false;
               const merged = new Float32Array(totalSamples);
               let off = 0;
               for (const c of chunks) { merged.set(c, off); off += c.length; }
               chunks = [];
+              const utterancePeak = peakSpeechRms;
+              peakSpeechRms = 0;
               if (totalSamples < sampleRate * 0.45) return;
 
               transcribing = true;
               setStat('voiceDot', 'voiceVal', true, 'Whisper Transcribing...');
               try {
-                const audio16k = downsampleTo16k(merged, sampleRate);
-                const out = await whisperPipeline(audio16k);
+                const audio16k = normalizeAudio(downsampleTo16k(merged, sampleRate));
+                const out = await whisperPipeline(audio16k, { chunk_length_s: 30, return_timestamps: false });
                 const text = (out && out.text ? out.text : '').replace(/\[[^\]]*\]|\([^)]*\)/g, '').trim();
-                if (text && text.length > 1) {
+                if (text && !isWhisperNoiseArtifact(text, utterancePeak)) {
                   storeSpeechUtterance(text);
                 }
               } catch (err) {
                 setStat('voiceDot', 'voiceVal', false, `Whisper error: ${err.message || err}`, true);
               } finally {
                 transcribing = false;
-                if (whisperMode) setStat('voiceDot', 'voiceVal', true, 'Whisper AI Listening...');
+                if (whisperMode) setStat('voiceDot', 'voiceVal', true, `Whisper (${whisperModelLoaded.split('/')[1]}) Listening...`);
               }
             }
+          } else {
+            noiseFloor = 0.92 * noiseFloor + 0.08 * rms;
+            preRoll.push(input);
+            if (preRoll.length > 3) preRoll.shift();
           }
         };
 
@@ -1017,6 +1141,13 @@
     }
 
     document.getElementById('voiceBtn').onclick = toggleVoice;
+    document.getElementById('whisperDirectBtn').onclick = () => {
+      if (whisperMode) stopWhisperVoice();
+      else {
+        if (voiceActive && recognition) { voiceActive = false; try { recognition.abort(); } catch {} }
+        startWhisperFallback('Whisper AI');
+      }
+    };
     document.getElementById('manualSpeechBtn').onclick = () => {
       const inp = document.getElementById('manualSpeechInput');
       if (inp.value.trim()) { storeSpeechUtterance(inp.value); inp.value = ''; }
